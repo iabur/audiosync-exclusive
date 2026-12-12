@@ -36,6 +36,7 @@ extension AppDelegate {
             directPass.apply(nil)
             return
         }
+        DirectPass.followVolume(of: DirectPass.virtualDeviceUID)
         directPass.apply(.init(deviceUID: target, processes: left.processes, excluding: left.excluding))
     }
 

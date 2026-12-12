@@ -32,6 +32,32 @@ final class DirectPass {
 
     private(set) var plan: Plan?
     private var objects: Objects?
+    /// The gain the IOProc applies: the Mac's volume on the SoloSync device,
+    /// so the menu bar's Sound slider turns the direct sound up and down.
+    /// One aligned Float the IOProc reads; a torn read is harmless.
+    private static let gain: UnsafeMutablePointer<Float> = {
+        let p = UnsafeMutablePointer<Float>.allocate(capacity: 1)
+        p.initialize(to: 1)
+        return p
+    }()
+
+    /// Sets the gain from the SoloSync device's volume and mute.
+    static func followVolume(of deviceUID: String) {
+        guard let device = device(uid: deviceUID) else { return }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVolumeScalar,
+                                                 mScope: kAudioObjectPropertyScopeOutput,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var volume: Float32 = 1
+        var size = UInt32(MemoryLayout<Float32>.size)
+        if AudioObjectGetPropertyData(device, &address, 0, nil, &size, &volume) != noErr { volume = 1 }
+        address.mSelector = kAudioDevicePropertyMute
+        var muted: UInt32 = 0
+        size = UInt32(MemoryLayout<UInt32>.size)
+        if AudioObjectGetPropertyData(device, &address, 0, nil, &size, &muted) != noErr { muted = 0 }
+        // The slider is a loudness scale: square it, as macOS's own curve roughly does.
+        let level = max(0, min(1, volume))
+        gain.pointee = muted != 0 ? 0 : level * level
+    }
 
     deinit { stop() }
 
@@ -202,9 +228,10 @@ final class DirectPass {
                                     into target: (UnsafeMutablePointer<Float>, Int, Int)?) {
         guard let target else { return }
         let frames = min(target.2, source.2)
+        let level = gain.pointee
         var i = 0
         while i < frames {
-            target.0[i * target.1] = source.0[i * source.1]
+            target.0[i * target.1] = source.0[i * source.1] * level
             i += 1
         }
     }

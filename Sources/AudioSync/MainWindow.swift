@@ -2439,9 +2439,9 @@ struct SpeakerRow: View {
     private var showSync: Bool { model.delayPanels.isOpen(speaker.id) }
 
     /// The built-in speakers' macOS volume, nil on every other row and while it isn't settable.
-    private var systemLevel: Double? {
-        SystemVolumeCue.shown(isReference: speaker.isReference, level: model.builtInVolume) ? model.builtInVolume : nil
-    }
+    /// SoloSync: never shown. The master volume and each speaker's slider
+    /// are the only volumes; macOS's own volume stays out of the window.
+    private var systemLevel: Double? { nil }
 
     private var systemPanelOpen: Bool {
         SystemVolumeCue.panelOpen(toggled: showSync, isReference: speaker.isReference, level: model.builtInVolume)
@@ -2578,7 +2578,8 @@ struct SpeakerRow: View {
                     // The badge centres between the name and the slider.
                     .alignmentGuide(.badgePin) { $0[.top] - Self.lineGap / 2 }
                     // macOS's own volume of this output, when it is low or muted (S198).
-                    if let hint = model.deviceVolume(of: speaker) {
+                    // SoloSync: only when muted, the one case that silences the speaker.
+                    if let hint = model.deviceVolume(of: speaker), hint.isMuted {
                         DeviceVolumeLine(shown: DeviceVolumePresentation(hint, name: speaker.name, text: t),
                                          fixFocused: $deviceVolumeFixFocused) {
                             // The button goes with the hint once the fix works; keyboard

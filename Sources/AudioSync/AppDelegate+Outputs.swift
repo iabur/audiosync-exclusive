@@ -186,8 +186,17 @@ extension AppDelegate {
     /// source (S244).
     func localHoldBackTargets() -> [String: Double] {
         let takingPart = localListed.filter(enabledLocal.contains) + briefLoss.held.filter(enabledLocal.contains).sorted()
-        return networkHoldBacks.localHoldBacks(takingPart: takingPart, reference: localReference, offsets: localOffsetMs)
+        // SoloSync: while an AirPlay speaker plays, local speakers also wait out
+        // the time it takes to play what it received (`airPlaySpeakerOutputMs`).
+        let targets = NetworkHoldBack.Targets(airPlayChosen: airPlayChosenAndListed,
+                                              latencyMs: airPlayLatencyMs + Self.airPlaySpeakerOutputMs, cast: castModel)
+        return targets.localHoldBacks(takingPart: takingPart, reference: localReference, offsets: localOffsetMs)
     }
+
+    /// SoloSync: how long an AirPlay speaker (a HomePod) takes to sound what it
+    /// received, beyond the sender's latency. Set by ear against a HomePod mini,
+    /// so a local speaker's own delay starts at 0.
+    static let airPlaySpeakerOutputMs: Double = 130
 
     var networkHoldBacks: NetworkHoldBack.Targets {
         NetworkHoldBack.Targets(airPlayChosen: airPlayChosenAndListed, latencyMs: airPlayLatencyMs, cast: castModel)

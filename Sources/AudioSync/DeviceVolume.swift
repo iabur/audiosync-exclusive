@@ -95,6 +95,14 @@ enum DeviceVolumeHint: Equatable {
     /// "Muted in macOS, volume n%", fixed by "Unmute at 75%".
     case mutedAndLow(percent: Int)
 
+    /// Muted in macOS, the one hint SoloSync's window still shows.
+    var isMuted: Bool {
+        switch self {
+        case .muted, .mutedAndLow: return true
+        case .low: return false
+        }
+    }
+
     /// The volume the fix sets, as a whole percent: the core's (75).
     static let fixPercent: Int = {
         let low = asc_device_volume_decide(AscDeviceVolume(has_volume: true, volume: 0, has_mute: false, muted: false))
