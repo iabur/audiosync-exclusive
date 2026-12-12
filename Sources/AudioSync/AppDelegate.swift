@@ -219,6 +219,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var priorityLastAvailable: [String]?
     /// The UIDs macOS lists as outputs now (not the rows kept from earlier).
     var localPresent: Set<String> = []
+    /// SoloSync: speakers that pause SoloSync while they are connected.
+    var pauseSpeakers: Set<String> = PauseSpeakers.load()
+    var pausePresent: Set<String> = []
+    var pauseState: PauseState?
     /// Speaker keys switched on as soon as they appear.
     var autoConnect: Set<String> {
         didSet { if autoConnect != oldValue { store.save(ids: autoConnect, forKey: Keys.autoConnect) } }

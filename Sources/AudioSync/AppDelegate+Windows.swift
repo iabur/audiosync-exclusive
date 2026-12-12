@@ -478,6 +478,8 @@ extension AppDelegate {
         a.setPriority = { [weak self] keys in self?.setSpeakerPriority(keys) }
         a.setPriorityOn = { [weak self] on in self?.setSpeakerPriorityOn(on) }
         a.openPriority = { [weak self] in self?.openPriorityWindow() }
+        a.isPauseSpeaker = { [weak self] key in self?.isPauseSpeaker(key) ?? false }
+        a.setPauseSpeaker = { [weak self] key, on in self?.setPauseSpeaker(key, on) }
         a.renameSpeaker = { [weak self] key, system, typed in self?.renameSpeaker(key, system: system, to: typed) }
         a.hideSpeaker = { [weak self] key, name, kind in self?.hideSpeaker(key, name: name, kind: kind) }
         a.unhideSpeaker = { [weak self] key in self?.unhideSpeaker(key) }

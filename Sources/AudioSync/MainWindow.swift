@@ -252,7 +252,12 @@ struct MainView: View {
                 leftColumn(t)
                 FadingScroll(onBlankTap: blankTap) {
                     let all = model.layout
-                    let layout = model.zonelessLayout
+                    let unfiltered = model.zonelessLayout
+                    // SoloSync: speakers in the priority order show in their own section on top.
+                    let inPriority = Set(model.prioritySpeakers.map(\.key))
+                    let layout = (thisMac: unfiltered.thisMac.filter { !inPriority.contains($0.key) },
+                                  connected: unfiltered.connected.filter { !inPriority.contains($0.key) })
+                    let movedUp = "These speakers are in Priority above."
                     let zoned = model.zonedLayout
                     let rowIDs: [String] = all.thisMac.map(\.id) + all.connected.map(\.id) + model.zones.map(\.id)
                     ScrollViewReader { proxy in
@@ -270,13 +275,17 @@ struct MainView: View {
                             // connected speaker (AirPlay and local) by name; a
                             // speaker in a zone has its full row under its zone and
                             // a compact one in its section.
-                            speakerSection(t.thisMacSection, speakers: layout.thisMac, zoned: zoned.thisMac,
-                                           empty: model.hidden.inThisMac ? t.allSpeakersHidden : t.thisMacNone,
-                                           scroll: proxy)
+                            if !model.prioritySpeakers.isEmpty { PrioritySection(model: model) }
+                            if !(layout.thisMac.isEmpty && zoned.thisMac.isEmpty && !unfiltered.thisMac.isEmpty) {
+                                speakerSection(t.thisMacSection, speakers: layout.thisMac, zoned: zoned.thisMac,
+                                               empty: model.hidden.inThisMac ? t.allSpeakersHidden : t.thisMacNone,
+                                               scroll: proxy)
+                            }
                             if !model.zones.isEmpty { zonesSection(t) }
                             speakerSection(t.connectedSection, speakers: layout.connected, zoned: zoned.connected,
-                                           empty: t.connectedEmpty(allHidden: model.hidden.inConnected,
-                                                                   networkEmpty: model.networkEmptyText(fix: true)),
+                                           empty: layout.connected.isEmpty && !unfiltered.connected.isEmpty ? movedUp
+                                               : t.connectedEmpty(allHidden: model.hidden.inConnected,
+                                                                  networkEmpty: model.networkEmptyText(fix: true)),
                                            scroll: proxy,
                                            connected: true, airPlayListed: all.connected.contains { $0.isAirPlay },
                                            problem: model.airPlayProblem,
@@ -2674,6 +2683,10 @@ struct SpeakerRow: View {
                 Toggle("Turn Others Off When Connected",
                        isOn: Binding(get: { model.actions.isExclusive(speaker.key) },
                                      set: { model.actions.setExclusive(speaker.key, $0) }))
+                // SoloSync: step aside while these headphones are connected.
+                Toggle("Pause SoloSync When Connected",
+                       isOn: Binding(get: { model.actions.isPauseSpeaker(speaker.key) },
+                                     set: { model.actions.setPauseSpeaker(speaker.key, $0) }))
             }
             if speaker.tag != .cast {
                 // SoloSync: put the speaker in the priority order, or take it out.
@@ -3615,5 +3628,106 @@ struct SyncControls: View {
             // would put it below 4.5:1 contrast.
             .foregroundStyle(.primary)
             .background(DelayStepArea(rowID: id).accessibilityHidden(true))
+    }
+}
+
+// MARK: - SoloSync: Priority section
+
+/// The speakers in the priority order, on top of the speaker list, numbered.
+/// Drag a row by its handle to change the order; the switch turns Play by
+/// Priority on or off.
+private struct PrioritySection: View {
+    @ObservedObject var model: AppModel
+    /// The order shown while a row is dragged; committed when it is dropped.
+    @State private var dragOrder: [String]?
+    @State private var dragging: String?
+
+    private var shown: [AppModel.Speaker] {
+        let order = dragOrder ?? model.priorityKeys
+        let byKey = Dictionary(model.prioritySpeakers.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        return order.compactMap { byKey[$0] }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                SectionTitle("Priority")
+                Text("Drag to reorder")
+                    .font(.caption)
+                    .foregroundStyle(Brand.secondaryText)
+                Spacer()
+                Button("Edit…") { model.actions.openPriority() }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                Toggle("", isOn: Binding(get: { model.priorityOn }, set: { model.actions.setPriorityOn($0) }))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+                    .help("Play by Priority")
+            }
+            .padding(.leading, 4)
+            VStack(spacing: 0) {
+                ForEach(Array(shown.enumerated()), id: \.element.key) { index, speaker in
+                    if index > 0 { Divider().padding(.leading, ZoneLook.nameColumn + 26) }
+                    HStack(spacing: 4) {
+                        handle(index: index, key: speaker.key)
+                        SpeakerRow(model: model, speaker: speaker, showTag: true)
+                    }
+                    .opacity(dragging == speaker.key ? 0.4 : 1)
+                    .onDrop(of: [.text], delegate: PriorityDrop(target: speaker.key, order: $dragOrder,
+                                                                dragging: $dragging,
+                                                                base: model.priorityKeys) { model.actions.setPriority($0) })
+                }
+            }
+            // A drop between rows, or on the section's edge, still saves the order.
+            .onDrop(of: [.text], delegate: PriorityDrop(target: "", order: $dragOrder, dragging: $dragging,
+                                                        base: model.priorityKeys) { model.actions.setPriority($0) })
+        }
+        .onChange(of: model.priorityKeys) { dragOrder = nil; dragging = nil }
+    }
+
+    private func handle(index: Int, key: String) -> some View {
+        VStack(spacing: 2) {
+            Text("\(index + 1)")
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(model.priorityOn ? Brand.tealText : Brand.secondaryText)
+            Image(systemName: "line.3.horizontal")
+                .font(.caption2)
+                .foregroundStyle(Brand.secondaryText)
+        }
+        .frame(width: 22, height: 40)
+        .contentShape(Rectangle())
+        .help("Drag to change the order")
+        .onDrag {
+            dragging = key
+            dragOrder = model.priorityKeys
+            return NSItemProvider(object: key as NSString)
+        }
+    }
+}
+
+/// Moves the dragged row to where it hovers, and saves the order on drop.
+private struct PriorityDrop: DropDelegate {
+    let target: String
+    @Binding var order: [String]?
+    @Binding var dragging: String?
+    let base: [String]
+    let commit: ([String]) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let dragging, dragging != target else { return }
+        var keys = order ?? base
+        guard let from = keys.firstIndex(of: dragging), let to = keys.firstIndex(of: target) else { return }
+        keys.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+        withAnimation(.easeOut(duration: 0.15)) { order = keys }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+
+    func performDrop(info: DropInfo) -> Bool {
+        if let order, order != base { commit(order) }
+        order = nil
+        dragging = nil
+        return true
     }
 }

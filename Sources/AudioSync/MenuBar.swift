@@ -231,6 +231,8 @@ final class AppModel: ObservableObject {
         var setPriority: ([String]) -> Void = { _ in }
         var setPriorityOn: (Bool) -> Void = { _ in }
         var openPriority: () -> Void = {}
+        var isPauseSpeaker: (String) -> Bool = { _ in false }
+        var setPauseSpeaker: (String, Bool) -> Void = { _, _ in }
         /// Speaker key, system name, the name typed (`SpeakerNames.rename`).
         var renameSpeaker: (String, String, String) -> Void = { _, _, _ in }
         /// Hide Speaker: key, name and kind (`HiddenSpeakers`); a Hidden Speakers entry by key.
@@ -313,6 +315,11 @@ final class AppModel: ObservableObject {
     @Published var priorityOn = false
     /// The priority speakers that are available now.
     @Published var priorityAvailable: Set<String> = []
+    /// The rows of the speakers in the priority order, in that order.
+    var prioritySpeakers: [Speaker] {
+        let rows = local + airplay
+        return priorityKeys.compactMap { key in rows.first { $0.key == key } }
+    }
     /// What the list says about Google Cast while it lists none.
     @Published var castList = CastListState.quiet
     /// The Cast sender runs, so a device can be added by address.

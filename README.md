@@ -88,12 +88,27 @@ Put the AirPods in and only they play. Put them back in the case and the externa
 
 Each row shows whether the speaker is **Available** now. Click × to take a speaker out of the list.
 
+Once the list has speakers, they also show in a **Priority** section at the top of the main window, numbered. Drag a speaker by the handle on its left to change the order right there. The small switch next to the section's title turns Play by Priority on or off, and **Edit…** opens the full list.
+
 **Good to know**
 
 - SoloSync picks again only when a speaker in the list connects, leaves, or shows up on the network. In between, you can still turn speakers on and off by hand.
 - Speakers that aren't in the list are left alone.
 - While Play by Priority is on, it takes the place of **Turn Others Off When Connected**.
 - Google Cast speakers can't be added to the list.
+
+### Pause SoloSync When Connected
+
+AirPods move between your iPhone and Mac by themselves, but only when nothing else holds on to them. While SoloSync streams, it keeps the AirPods busy, so that automatic switching stops working.
+
+Turn this on for your AirPods, and SoloSync steps aside while they're connected:
+
+- **AirPods in your ears:** SoloSync stops streaming and your Mac plays straight to the AirPods, as it does without SoloSync. The AirPods can move to your iPhone for a call and come back to the Mac, the usual way.
+- **AirPods back in the case:** your Mac's sound output goes back to what it was, and SoloSync streams to your speakers again.
+
+**Turn it on:** right-click the AirPods (or click their ⋯ button) and choose **Pause SoloSync When Connected**.
+
+While the AirPods are connected, your other speakers (a HomePod, for example) stay off. If you had switched streaming off yourself before, it stays off after the AirPods leave.
 
 ### New name and logo
 
@@ -162,7 +177,7 @@ On the Mac, the app or system sound that SoloSync captures is muted where it use
 ### Automation
 
 - **Auto-Connect When Available**: turns a speaker on whenever it appears. At launch, SoloSync starts streaming only when such a speaker is there.
-- **Turn Others Off When Connected** and **Speaker Priority** (see above).
+- **Turn Others Off When Connected**, **Speaker Priority** and **Pause SoloSync When Connected** (see above).
 - **Auto-disconnect AirPlay and Cast** (Settings, off by default): lets those speakers go after a stretch of silence, 15 minutes unless you pick 1 to 240. They come back once sound plays for about 5 seconds. Local outputs never disconnect.
 - **In use by another device**: if a phone or another computer starts playing on one of your AirPlay or Cast speakers, SoloSync lets it have it. The speaker comes back when you start something new, or when you switch it off and on.
 
@@ -189,7 +204,7 @@ On the Mac, the app or system sound that SoloSync captures is muted where it use
 
 This build is for **macOS 15 or later on Apple silicon**.
 
-1. Download `SoloSync-0.1.2.zip` from this repository's **Releases** page.
+1. Download `SoloSync-0.1.3.zip` from this repository's **Releases** page.
 2. Unzip it and move `SoloSync.app` to **Applications**. Quit any other copy of SoloSync first.
 3. It's signed with a local self-signed certificate, not notarized by Apple. On first launch, open it from Finder with right-click → **Open**, or remove the download quarantine:
 
