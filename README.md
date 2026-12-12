@@ -192,7 +192,7 @@ On the Mac, the app or system sound that SoloSync captures is muted where it use
 
 This build is for **macOS 15 or later on Apple silicon**.
 
-1. Download `SoloSync-0.1.3.zip` from this repository's **Releases** page.
+1. Download `SoloSync-0.1.9.zip` from this repository's **Releases** page.
 2. Unzip it and move `SoloSync.app` to **Applications**. Quit any other copy of SoloSync first.
 3. It's signed with a local self-signed certificate, not notarized by Apple. On first launch, open it from Finder with right-click → **Open**, or remove the download quarantine:
 
