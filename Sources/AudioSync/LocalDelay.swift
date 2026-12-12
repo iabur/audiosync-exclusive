@@ -24,9 +24,14 @@ enum LocalDelay {
     /// doesn't matter.
     static func reference(in devices: [AudioDevices.Device]) -> String? {
         let candidates = devices.filter { $0.transport == kAudioDeviceTransportTypeBuiltIn && !$0.uid.isEmpty }
-        let speaker = UInt32(kAudioStreamTerminalTypeSpeaker)
-        return (candidates.first { $0.outputTerminal == speaker } ?? candidates.first)?.uid
+        return (candidates.first { $0.outputTerminal.map(speakerTerminals.contains) ?? false }
+                ?? candidates.first)?.uid
     }
+
+    /// Speaker terminal types: Core Audio's own code, and the USB Audio codes
+    /// (speaker, desktop speaker, room speaker) that some Macs report instead;
+    /// a Mac mini reports 0x0301 for its speaker and 0x0302 for the jack.
+    static let speakerTerminals: Set<UInt32> = [UInt32(kAudioStreamTerminalTypeSpeaker), 0x0301, 0x0304, 0x0305]
 
     // MARK: Hold-backs and re-timing (S176, S177)
 
