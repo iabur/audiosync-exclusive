@@ -12,7 +12,7 @@
 
 <p align="center">
   <b>SoloSync</b>, based on AudioSync 0.9.4. Play your computer's sound on AirPlay, Google Cast, Bluetooth and every other speaker it knows, all at once and in sync.<br>
-  This build adds <b>Turn Others Off When Connected</b>: put your AirPods in and everything else goes quiet; put them back and your speakers come back.
+  This build adds <b>Speaker Priority</b>: put your speakers in order and only the highest one that's available plays.
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@
 ## Contents
 
 - [What's new in SoloSync](#whats-new-in-solosync)
-- [How SoloSync works](#how-audiosync-works)
+- [How SoloSync works](#how-solosync-works)
 - [All features](#all-features)
 - [Install this build](#install-this-build)
 - [Getting started](#getting-started)
@@ -43,31 +43,6 @@
 - [License and credits](#license-and-credits)
 
 ## What's new in SoloSync
-
-### Turn Others Off When Connected
-
-A per-speaker option for **local speakers**: AirPods, Bluetooth headphones and speakers, USB and HDMI outputs. It is for the "my headphones should win" case. For example, music plays on a HomePod, you put your AirPods in, and you want the HomePod to stop instead of both playing.
-
-**Turn it on**
-
-1. Open the SoloSync window.
-2. Right-click the speaker (or click its ⋯ button).
-3. Turn on **Turn Others Off When Connected**. This also turns on **Auto-Connect When Available** for that speaker.
-
-**What happens**
-
-| Event | What SoloSync does |
-|---|---|
-| The speaker appears (AirPods come out of the case and connect) | Remembers which speakers were on, turns all of them off (AirPlay, Google Cast and other local outputs), and plays only on this speaker. If streaming was off, it starts. |
-| The speaker goes away (AirPods back in the case) | Turns this speaker off and turns the remembered speakers back on, with the same choice of speakers you had before. |
-| You change speakers by hand while the exclusive speaker is connected | Your changes are kept. The restore only brings back the speakers that were on when the exclusive speaker arrived. |
-
-**Details**
-
-- The setting is saved per speaker, so it survives a restart.
-- Only one exclusive speaker takes over at a time. If two arrive at the same moment, only one of them takes over.
-- The option isn't shown for AirPlay speakers, since they don't connect and disconnect the way a headset does.
-- The original AudioSync's **Auto-Connect When Available** only *adds* a speaker and never turns others off. This option is what fills that gap.
 
 ### Speaker Priority
 
@@ -81,20 +56,19 @@ Put the AirPods in and only they play. Put them back in the case and the externa
 
 **Set it up**
 
-1. Click the gear button and choose **Speaker Priority…**, or right-click a speaker and choose **Add to Speaker Priority**.
-2. Add the speakers you want with **Add Speaker**.
-3. **Drag** them up or down to set the order. The top one is first.
-4. Turn on **Play by Priority**.
+1. Right-click a speaker (or click its ⋯ button) and choose **Add to Speaker Priority**. Do this for each speaker you want in the list.
+2. The speakers show in a **Priority** section at the top of the main window, numbered. The top one is first.
+3. **Drag** a speaker by the handle on its left to change the order.
+4. Turn on the switch next to the section's title. It turns green when on. This is **Play by Priority**.
 
-Each row shows whether the speaker is **Available** now. Click × to take a speaker out of the list.
+The menu bar panel shows the same list, in the same order, at the top of its speakers, with the same switch. To change the order, use the main window.
 
-Once the list has speakers, they also show in a **Priority** section at the top of the main window, numbered. Drag a speaker by the handle on its left to change the order right there. The small switch next to the section's title turns Play by Priority on or off, and **Edit…** opens the full list.
+A speaker in the list that isn't connected right now (AirPods in their case, for example) still shows in the list, dimmed, with **Not available**. You can drag it to a new place like the others. To take a speaker out of the list, right-click it and choose **Remove from Speaker Priority**.
 
 **Good to know**
 
 - SoloSync picks again only when a speaker in the list connects, leaves, or shows up on the network. In between, you can still turn speakers on and off by hand.
 - Speakers that aren't in the list are left alone.
-- While Play by Priority is on, it takes the place of **Turn Others Off When Connected**.
 - Google Cast speakers can't be added to the list.
 
 ### Pause SoloSync When Connected
@@ -177,7 +151,7 @@ On the Mac, the app or system sound that SoloSync captures is muted where it use
 ### Automation
 
 - **Auto-Connect When Available**: turns a speaker on whenever it appears. At launch, SoloSync starts streaming only when such a speaker is there.
-- **Turn Others Off When Connected**, **Speaker Priority** and **Pause SoloSync When Connected** (see above).
+- **Speaker Priority** and **Pause SoloSync When Connected** (see above).
 - **Auto-disconnect AirPlay and Cast** (Settings, off by default): lets those speakers go after a stretch of silence, 15 minutes unless you pick 1 to 240. They come back once sound plays for about 5 seconds. Local outputs never disconnect.
 - **In use by another device**: if a phone or another computer starts playing on one of your AirPlay or Cast speakers, SoloSync lets it have it. The speaker comes back when you start something new, or when you switch it off and on.
 
@@ -223,7 +197,7 @@ This build is for **macOS 15 or later on Apple silicon**.
 1. Pick a source under **Audio Source**.
 2. Click a speaker's round icon to turn it on. Click again to turn it off.
 3. Speaker too early? Raise its delay. Too late? Lower it, below zero if needed. Or use **Calibrate with Microphone**.
-4. For AirPods (or any headset) that should take over: turn on **Turn Others Off When Connected** in its menu.
+4. To let AirPods (or any headset) take over: add them to the top of **Speaker Priority** from their menu.
 
 Tips:
 
@@ -250,11 +224,11 @@ The log is written to `/tmp/audiosync-debug.log`.
 
 - **Silence on every speaker**: check the source (it may be set to an app that isn't playing), then the System Audio Recording permission (see [Install](#install-this-build)).
 - **Two copies of the sound**: macOS's output is probably set to a HomePod. Set it back to a local device.
-- **AirPods didn't take over**: check that **Turn Others Off When Connected** is on for that exact speaker. AirPods show up as a local output only after they connect to the Mac.
+- **AirPods didn't take over**: check that they are first in the **Priority** list and that its switch is on (green). AirPods show up as a local output only after they connect to the Mac.
 
 ## License and credits
 
-Based on [AudioSync](https://github.com/yassersutojoyo/audiosync) 0.9.4 by Yasser Sutojoyo Kusumo. Copyright (c) 2026 Yasser Sutojoyo Kusumo. GPL-3.0-or-later, no warranty. See [`LICENSE`](LICENSE). The "Turn Others Off When Connected" changes are released under the same license. Bundled third-party components are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+Based on [AudioSync](https://github.com/yassersutojoyo/audiosync) 0.9.4 by Yasser Sutojoyo Kusumo. Copyright (c) 2026 Yasser Sutojoyo Kusumo. GPL-3.0-or-later, no warranty. See [`LICENSE`](LICENSE). The SoloSync changes are released under the same license. Bundled third-party components are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 Not made by Rogue Amoeba, and no shared code with Airfoil. Apple, AirPlay, AirPods and HomePod are trademarks of Apple Inc., Airfoil of Rogue Amoeba Software, LLC, and the Bluetooth® word mark of Bluetooth SIG, Inc. SoloSync and AudioSync aren't affiliated with or endorsed by any of them.
 

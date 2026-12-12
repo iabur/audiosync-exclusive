@@ -392,7 +392,6 @@ extension AppDelegate {
         localOrder = available.map(\.uid)
         localPresent = Set(outputs.map(\.uid))
         handlePauseSpeakers(present: localPresent)   // SoloSync
-        if !priorityActive { handleExclusiveLocal(present: localPresent) }   // local change
         syncLocalOutputs(available: available, origin: .automatic)
         autoConnect(appeared.map { SpeakerKey.make(id: $0, airplay: false) })
         applyPriority()   // SoloSync: after auto-connect, so the order wins

@@ -224,13 +224,9 @@ final class AppModel: ObservableObject {
         /// Zone ID, the member's key: its target takes its place (S247).
         var useTargetInstead: (String, String) -> Void = { _, _ in }
         var setAutoConnect: (String, Bool) -> Void = { _, _ in }
-        /// Local change: "Turn Others Off When Connected".
-        var isExclusive: (String) -> Bool = { _ in false }
-        var setExclusive: (String, Bool) -> Void = { _, _ in }
         // SoloSync: Speaker Priority.
         var setPriority: ([String]) -> Void = { _ in }
         var setPriorityOn: (Bool) -> Void = { _ in }
-        var openPriority: () -> Void = {}
         var isPauseSpeaker: (String) -> Bool = { _ in false }
         var setPauseSpeaker: (String, Bool) -> Void = { _, _ in }
         /// Speaker key, system name, the name typed (`SpeakerNames.rename`).
@@ -315,6 +311,8 @@ final class AppModel: ObservableObject {
     @Published var priorityOn = false
     /// The priority speakers that are available now.
     @Published var priorityAvailable: Set<String> = []
+    /// The last name seen for each speaker in the priority order.
+    @Published var priorityNames: [String: String] = [:]
     /// The rows of the speakers in the priority order, in that order.
     var prioritySpeakers: [Speaker] {
         let rows = local + airplay
@@ -1881,6 +1879,8 @@ struct MenuBarView: View {
         // This Mac is above the divider.
         let count = ZoneLayout.panelRows(model.zones, id: { $0.id }, members: { $0.members.count },
                                          collapsed: zoneDisclosure.collapsed) + layout.connected.count
+            + layout.thisMac.filter { model.priorityKeys.contains($0.key) }.count
+            + (panelPriorityRows(layout).isEmpty ? 0 : 1)
         if count == 0 && model.airPlayProblem != nil {
             EmptyView()   // the problem below says why
         } else if count == 0 {
@@ -1931,7 +1931,9 @@ struct MenuBarView: View {
 
     @ViewBuilder
     private func thisMacRows(_ t: UIStrings) -> some View {
-        let thisMac = model.zonelessLayout.thisMac
+        // SoloSync: speakers in Priority show under the divider, in that order.
+        let listed = Set(model.priorityKeys)
+        let thisMac = model.zonelessLayout.thisMac.filter { !listed.contains($0.key) }
         if !thisMac.isEmpty {
             VStack(spacing: 0) {
                 ForEach(thisMac) { speaker in
@@ -1955,6 +1957,26 @@ struct MenuBarView: View {
             // Under the divider: each zone with its members, then every
             // connected speaker in no zone by name. This Mac sits above the
             // divider, with the volume.
+            // SoloSync: the Priority speakers first, in the same order as the
+            // main window's Priority list, then the rest as before.
+            let ranked = panelPriorityRows(layout)
+            let listed = Set(ranked.map(\.key))
+            let rest = layout.connected.filter { !listed.contains($0.key) }
+            if !ranked.isEmpty {
+                HStack(spacing: 6) {
+                    Text("Priority")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Brand.secondaryText)
+                    Spacer()
+                    PrioritySwitch(on: model.priorityOn) { model.actions.setPriorityOn($0) }
+                }
+                .padding(.horizontal, 6)
+                .frame(height: rowHeight)
+                ForEach(Array(ranked.enumerated()), id: \.element.id) { index, speaker in
+                    speakerRow(speaker, note: nil).transition(rowTransition(index))
+                }
+                if !rest.isEmpty || !model.zones.isEmpty { Divider().padding(.horizontal, 6).padding(.vertical, 3) }
+            }
             ForEach(model.zones) { zone in
                 VStack(spacing: 0) {
                     PanelZoneHeader(model: model, disclosure: zoneDisclosure, zone: zone, height: rowHeight)
@@ -1977,10 +1999,16 @@ struct MenuBarView: View {
                 }
                 .clipShape(FoldClip(moving: zoneDisclosure.moving))
             }
-            ForEach(Array(layout.connected.enumerated()), id: \.element.id) { index, speaker in
+            ForEach(Array(rest.enumerated()), id: \.element.id) { index, speaker in
                 speakerRow(speaker, note: nil).transition(rowTransition(index))
             }
         }
+    }
+
+    /// The Priority speakers outside any zone, in priority order.
+    private func panelPriorityRows(_ layout: (thisMac: [AppModel.Speaker], connected: [AppModel.Speaker])) -> [AppModel.Speaker] {
+        let rows = layout.thisMac + layout.connected
+        return model.priorityKeys.compactMap { key in rows.first { $0.key == key } }
     }
 
     static let zoneSymbol = DeviceIcon.zone

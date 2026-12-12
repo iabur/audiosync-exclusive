@@ -17,6 +17,10 @@ enum SpeakerPriority {
     static func loadList() -> [String] { UserDefaults.standard.stringArray(forKey: listKey) ?? [] }
     static func saveList(_ keys: [String]) { UserDefaults.standard.set(keys, forKey: listKey) }
     static func loadOn() -> Bool { UserDefaults.standard.bool(forKey: onKey) }
+    static let namesKey = "speakerPriorityNames"
+    static func loadNames() -> [String: String] {
+        UserDefaults.standard.dictionary(forKey: namesKey) as? [String: String] ?? [:]
+    }
     static func saveOn(_ on: Bool) { UserDefaults.standard.set(on, forKey: onKey) }
 
     /// The first key in `order` that is available.
@@ -43,6 +47,16 @@ extension AppDelegate {
         priorityLastAvailable = nil
         applyPriority()
         pushModel()
+    }
+
+    /// Keeps the names of the listed speakers, so a speaker that is away
+    /// (AirPods in their case) still shows by name in the Priority section.
+    func rememberPriorityNames(_ rows: [AppModel.Speaker]) {
+        var names = priorityNames.filter { speakerPriority.contains($0.key) }
+        for row in rows where speakerPriority.contains(row.key) { names[row.key] = row.name }
+        guard names != priorityNames else { return }
+        priorityNames = names
+        UserDefaults.standard.set(names, forKey: SpeakerPriority.namesKey)
     }
 
     /// Whether a speaker in the list can play now: a local output macOS lists,

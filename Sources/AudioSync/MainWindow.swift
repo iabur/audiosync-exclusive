@@ -275,7 +275,7 @@ struct MainView: View {
                             // connected speaker (AirPlay and local) by name; a
                             // speaker in a zone has its full row under its zone and
                             // a compact one in its section.
-                            if !model.prioritySpeakers.isEmpty { PrioritySection(model: model) }
+                            if !model.priorityKeys.isEmpty { PrioritySection(model: model) }
                             if !(layout.thisMac.isEmpty && zoned.thisMac.isEmpty && !unfiltered.thisMac.isEmpty) {
                                 speakerSection(t.thisMacSection, speakers: layout.thisMac, zoned: zoned.thisMac,
                                                empty: model.hidden.inThisMac ? t.allSpeakersHidden : t.thisMacNone,
@@ -2679,10 +2679,6 @@ struct SpeakerRow: View {
         } else {
             autoConnectToggle(t)
             if speaker.tag != .airplay {
-                // Local change: an exclusive speaker switches the others off while it's connected.
-                Toggle("Turn Others Off When Connected",
-                       isOn: Binding(get: { model.actions.isExclusive(speaker.key) },
-                                     set: { model.actions.setExclusive(speaker.key, $0) }))
                 // SoloSync: step aside while these headphones are connected.
                 Toggle("Pause SoloSync When Connected",
                        isOn: Binding(get: { model.actions.isPauseSpeaker(speaker.key) },
@@ -2697,7 +2693,6 @@ struct SpeakerRow: View {
                 } else {
                     Button("Add to Speaker Priority") {
                         model.actions.setPriority(model.priorityKeys + [speaker.key])
-                        model.actions.openPriority()
                     }
                 }
             }
@@ -3286,7 +3281,6 @@ private enum GearMenu {
         menu.addItem(MenuAction.item(t.newZone) { model.actions.newZone() })
         menu.addItem(MenuAction.item(t.refreshDevices) { model.actions.refreshDevices() })
         menu.addItem(.sectionHeader(title: t.menuGroupWindows))
-        menu.addItem(MenuAction.item("Speaker Priority…") { model.actions.openPriority() })
         menu.addItem(MenuAction.item(t.webRemoteMenu) { model.actions.openWebRemote() })
         menu.addItem(MenuAction.item(t.settingsMenu) { model.actions.openSettings() })
         menu.addItem(MenuAction.item(t.guideTitle) { model.actions.openGuide() })
@@ -3635,20 +3629,22 @@ struct SyncControls: View {
 
 /// The speakers in the priority order, on top of the speaker list, numbered.
 /// Drag a row by its handle to change the order; the switch turns Play by
-/// Priority on or off.
+/// Priority on or off. A speaker that is away (AirPods in their case) shows
+/// dimmed by its last name, and can still be moved or taken out.
 private struct PrioritySection: View {
     @ObservedObject var model: AppModel
     /// The order shown while a row is dragged; committed when it is dropped.
     @State private var dragOrder: [String]?
     @State private var dragging: String?
 
-    private var shown: [AppModel.Speaker] {
-        let order = dragOrder ?? model.priorityKeys
-        let byKey = Dictionary(model.prioritySpeakers.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
-        return order.compactMap { byKey[$0] }
+    private var order: [String] { dragOrder ?? model.priorityKeys }
+
+    private var rows: [String: AppModel.Speaker] {
+        Dictionary(model.prioritySpeakers.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
     var body: some View {
+        let rows = self.rows
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 SectionTitle("Priority")
@@ -3656,25 +3652,24 @@ private struct PrioritySection: View {
                     .font(.caption)
                     .foregroundStyle(Brand.secondaryText)
                 Spacer()
-                Button("Edit…") { model.actions.openPriority() }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                Toggle("", isOn: Binding(get: { model.priorityOn }, set: { model.actions.setPriorityOn($0) }))
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .labelsHidden()
-                    .help("Play by Priority")
+                // Drawn like the streaming switch at the top, so it shows its
+                // colour even when the window isn't in front.
+                PrioritySwitch(on: model.priorityOn) { model.actions.setPriorityOn($0) }
             }
             .padding(.leading, 4)
             VStack(spacing: 0) {
-                ForEach(Array(shown.enumerated()), id: \.element.key) { index, speaker in
+                ForEach(Array(order.enumerated()), id: \.element) { index, key in
                     if index > 0 { Divider().padding(.leading, ZoneLook.nameColumn + 26) }
                     HStack(spacing: 4) {
-                        handle(index: index, key: speaker.key)
-                        SpeakerRow(model: model, speaker: speaker, showTag: true)
+                        handle(index: index, key: key)
+                        if let speaker = rows[key] {
+                            SpeakerRow(model: model, speaker: speaker, showTag: true)
+                        } else {
+                            awayRow(key)
+                        }
                     }
-                    .opacity(dragging == speaker.key ? 0.4 : 1)
-                    .onDrop(of: [.text], delegate: PriorityDrop(target: speaker.key, order: $dragOrder,
+                    .opacity(dragging == key ? 0.4 : 1)
+                    .onDrop(of: [.text], delegate: PriorityDrop(target: key, order: $dragOrder,
                                                                 dragging: $dragging,
                                                                 base: model.priorityKeys) { model.actions.setPriority($0) })
                 }
@@ -3684,6 +3679,30 @@ private struct PrioritySection: View {
                                                         base: model.priorityKeys) { model.actions.setPriority($0) })
         }
         .onChange(of: model.priorityKeys) { dragOrder = nil; dragging = nil }
+    }
+
+    /// A speaker in the list that isn't here now: its name, dimmed, and why.
+    private func awayRow(_ key: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: key.hasPrefix("ap:") ? "airplayaudio" : "headphones")
+                .frame(width: 28, height: 28)
+                .foregroundStyle(Brand.secondaryText)
+            Text(model.priorityNames[key] ?? "Speaker")
+                .foregroundStyle(Brand.secondaryText)
+                .lineLimit(1)
+            Spacer()
+            Text("Not available")
+                .font(.caption)
+                .foregroundStyle(Brand.secondaryText)
+        }
+        .padding(.vertical, 10)
+        .padding(.trailing, 8)
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button("Remove from Speaker Priority") {
+                model.actions.setPriority(model.priorityKeys.filter { $0 != key })
+            }
+        }
     }
 
     private func handle(index: Int, key: String) -> some View {
@@ -3703,6 +3722,40 @@ private struct PrioritySection: View {
             dragOrder = model.priorityKeys
             return NSItemProvider(object: key as NSString)
         }
+    }
+}
+
+/// A small copy of the streaming switch: teal with the knob on the right when
+/// on, grey with the knob on the left when off.
+struct PrioritySwitch: View {
+    let on: Bool
+    let set: (Bool) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button { set(!on) } label: {
+            Capsule()
+                .fill(on ? Brand.teal : Color.secondary.opacity(0.15))
+                .overlay(Capsule().strokeBorder(on ? Color.clear : Color.secondary, lineWidth: 0.5))
+                .frame(width: 30, height: 17)
+                .overlay(alignment: on ? .trailing : .leading) {
+                    Circle()
+                        .fill(Color.white)
+                        .shadow(color: .black.opacity(0.25), radius: 1)
+                        .frame(width: on ? 13 : 16, height: on ? 13 : 16)
+                        .padding(.horizontal, on ? 2 : 0.5)
+                }
+                .padding(2)
+                .drawingGroup()
+                .padding(-2)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: on)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("Play by Priority")
+        .accessibilityLabel("Play by Priority")
+        .accessibilityValue(on ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
     }
 }
 
