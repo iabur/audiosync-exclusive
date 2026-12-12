@@ -395,6 +395,7 @@ extension AppDelegate {
         syncLocalOutputs(available: available, origin: .automatic)
         autoConnect(appeared.map { SpeakerKey.make(id: $0, airplay: false) })
         applyPriority()   // SoloSync: after auto-connect, so the order wins
+        resumePowerIfPending()
         pushModel()
     }
 

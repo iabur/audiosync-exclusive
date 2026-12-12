@@ -514,6 +514,8 @@ extension AppDelegate {
     /// starting streaming again until the user turns it back on.
     private func setStreaming(_ on: Bool, fromMenu: Bool = false) {
         defer { MainBlock.timed("the switch's model push") { pushModel() } }
+        PowerMemory.save(on)   // SoloSync: the switch stays this way after a restart
+        powerRestorePending = false
         guard on else {
             userStopped = true
             MainBlock.timed("streaming off") {

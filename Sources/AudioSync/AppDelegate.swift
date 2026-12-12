@@ -212,6 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var priorityNames: [String: String] = SpeakerPriority.loadNames()
     /// The available speakers in the priority list at the last pick.
     var priorityLastAvailable: [String]?
+    var powerRestorePending = false
+    var powerRestoreTries = 0
     /// The UIDs macOS lists as outputs now (not the rows kept from earlier).
     var localPresent: Set<String> = []
     /// SoloSync: speakers that pause SoloSync while they are connected.
@@ -492,6 +494,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         observeSecondLaunch()
         observeWindowClose()
 
+        restorePowerAtLaunch()   // SoloSync: the power switch as it was at quit
         recoverLocalVolumes()   // before anything plays
         reconcileLocal()   // lists the local speakers; auto-connect may start streaming
         startSafetyNet()
@@ -626,6 +629,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                               repeats: true) { [weak self] _ in
             self?.reconcileAirPlaySpeakers()
             self?.reconcileLocal(keepListed: true)
+            self?.resumePowerIfPending()
         }
     }
 

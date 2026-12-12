@@ -26,6 +26,8 @@ extension AppDelegate {
         setupCaptureProbe?.halt()
         setupCaptureProbe = nil
         if origin != .automatic {
+            PowerMemory.save(true)   // SoloSync: started by the user, so on after a restart too
+            powerRestorePending = false
             userStarts &+= 1
             userStopped = false
             autoStartFailed = false

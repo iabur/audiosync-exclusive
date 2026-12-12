@@ -96,17 +96,10 @@ extension AppDelegate {
                 continue
             }
         }
-        guard changed else { return }
-        if engine.isRunning {
-            applyAirPlaySelection()
-            syncLocalOutputs(origin: .automatic)
-        } else {
-            let hasSpeaker = StreamingPolicy.hasSpeaker(enabledAirPlay: playableAirPlay.union(castSwitchedOn),
-                                                        enabledLocal: enabledLocal)
-            if StreamingPolicy.autoConnectStarts(hasSpeaker: hasSpeaker, streaming: false,
-                                                 userStopped: userStopped, autoStartFailed: autoStartFailed) {
-                startEngine(origin: .automatic)
-            }
-        }
+        // Priority only picks the speakers. The power switch is the user's:
+        // it never starts streaming here.
+        guard changed, engine.isRunning else { return }
+        applyAirPlaySelection()
+        syncLocalOutputs(origin: .automatic)
     }
 }

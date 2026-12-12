@@ -208,6 +208,7 @@ Tips:
 
 ## Good to know
 
+- The main on/off switch remembers where you left it. On when SoloSync quits or the Mac restarts means on again at the next start; off stays off. Speaker Priority never turns it on or off.
 - AirPlay to a HomePod is about 2 seconds late by design. That's fine for music, but not for calls: the other person's voice would arrive late, and a call app's echo cancelling can't handle it. Calls are left out of a whole-system stream for that reason.
 - Several Bluetooth outputs share one radio, which shares 2.4 GHz with Wi-Fi, so they may stutter. Fewer of them, or 5 GHz Wi-Fi, helps.
 - AirPlay adds at most 0.4 s on top of what the speaker needs, and only when packets are lost.
