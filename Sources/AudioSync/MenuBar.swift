@@ -227,6 +227,10 @@ final class AppModel: ObservableObject {
         /// Local change: "Turn Others Off When Connected".
         var isExclusive: (String) -> Bool = { _ in false }
         var setExclusive: (String, Bool) -> Void = { _, _ in }
+        // SoloSync: Speaker Priority.
+        var setPriority: ([String]) -> Void = { _ in }
+        var setPriorityOn: (Bool) -> Void = { _ in }
+        var openPriority: () -> Void = {}
         /// Speaker key, system name, the name typed (`SpeakerNames.rename`).
         var renameSpeaker: (String, String, String) -> Void = { _, _, _ in }
         /// Hide Speaker: key, name and kind (`HiddenSpeakers`); a Hidden Speakers entry by key.
@@ -304,6 +308,11 @@ final class AppModel: ObservableObject {
     @Published var local: [Speaker] = []
     /// Google Cast speakers, by name.
     @Published var cast: [Speaker] = []
+    /// SoloSync: the speaker priority order and whether it is on.
+    @Published var priorityKeys: [String] = []
+    @Published var priorityOn = false
+    /// The priority speakers that are available now.
+    @Published var priorityAvailable: Set<String> = []
     /// What the list says about Google Cast while it lists none.
     @Published var castList = CastListState.quiet
     /// The Cast sender runs, so a device can be added by address.

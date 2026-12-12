@@ -65,6 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var equalizerWindow: EqualizerWindowController?
     /// The Guide, made the first time it opens and kept.
     var helpWindow: NSWindow?
+    /// SoloSync: the Speaker Priority window, made once.
+    var priorityWindow: NSWindow?
     var webRemote: WebRemote?
     var webRemoteWindow: WebRemoteWindowController?
     var settingsWindow: SettingsWindowController?
@@ -210,6 +212,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var exclusivePresent: Set<String> = []
     /// What the connected exclusive speaker switched off.
     var exclusiveRestore: ExclusiveRestore?
+    /// SoloSync: the speaker priority order (speaker keys, first is highest).
+    var speakerPriority: [String] = SpeakerPriority.loadList()
+    var speakerPriorityOn: Bool = SpeakerPriority.loadOn()
+    /// The available speakers in the priority list at the last pick.
+    var priorityLastAvailable: [String]?
+    /// The UIDs macOS lists as outputs now (not the rows kept from earlier).
+    var localPresent: Set<String> = []
     /// Speaker keys switched on as soon as they appear.
     var autoConnect: Set<String> {
         didSet { if autoConnect != oldValue { store.save(ids: autoConnect, forKey: Keys.autoConnect) } }

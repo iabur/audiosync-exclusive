@@ -450,6 +450,7 @@ extension AppDelegate {
         turnOffAppearedAsking(adoption.asking)
         syncNativeSpeakers()
         autoConnect(adoption.joinable.map { SpeakerKey.make(id: $0, airplay: true) })
+        applyPriority()   // SoloSync: after auto-connect, so the order wins
         // One that asks for a code every time went off, maybe the last one on.
         if !wasOn.isSubset(of: enabledAirPlay) { stopIfIdle() }
         pushModel()
@@ -533,6 +534,7 @@ extension AppDelegate {
         }
         turnOffAppearedAsking(appeared?.asking ?? [])
         autoConnect((appeared?.joinable ?? []).map { SpeakerKey.make(id: $0, airplay: true) })
+        if appeared != nil { applyPriority() }   // SoloSync
     }
 
     /// The user's click on a native speaker: it is switched, and the

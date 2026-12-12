@@ -475,6 +475,9 @@ extension AppDelegate {
         a.setAutoConnect = { [weak self] key, on in self?.setAutoConnect(key, on) }
         a.isExclusive = { [weak self] key in self?.isExclusive(key) ?? false }
         a.setExclusive = { [weak self] key, on in self?.setExclusive(key, on) }
+        a.setPriority = { [weak self] keys in self?.setSpeakerPriority(keys) }
+        a.setPriorityOn = { [weak self] on in self?.setSpeakerPriorityOn(on) }
+        a.openPriority = { [weak self] in self?.openPriorityWindow() }
         a.renameSpeaker = { [weak self] key, system, typed in self?.renameSpeaker(key, system: system, to: typed) }
         a.hideSpeaker = { [weak self] key, name, kind in self?.hideSpeaker(key, name: name, kind: kind) }
         a.unhideSpeaker = { [weak self] key in self?.unhideSpeaker(key) }
@@ -650,6 +653,9 @@ extension AppDelegate {
         publish(\.airplay, airplay.shown)
         publish(\.local, local.shown)
         publish(\.cast, cast.shown)
+        publish(\.priorityKeys, speakerPriority)
+        publish(\.priorityOn, speakerPriorityOn)
+        publish(\.priorityAvailable, Set(speakerPriority.filter(priorityAvailable)))
         publish(\.hidden, hiddenSnapshot(local: local.hidden, network: airplay.hidden + cast.hidden))
         publish(\.castList, castModel.listState(now: Date()))
         publish(\.castCanAdd, castSender != nil && castModel.discovery != .off)
@@ -901,6 +907,16 @@ extension AppDelegate {
         showDockIcon()
         NSApp.activate(ignoringOtherApps: true)
         guide.makeKeyAndOrderFront(nil)
+    }
+
+    /// SoloSync: the Speaker Priority window, made once and kept.
+    func openPriorityWindow() {
+        menuBar?.close()
+        let window = priorityWindow ?? MainActor.assumeIsolated { PriorityWindow.make(model: appModel) }
+        priorityWindow = window
+        showDockIcon()
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
     }
 
     func setHidesDockIcon(_ on: Bool) {

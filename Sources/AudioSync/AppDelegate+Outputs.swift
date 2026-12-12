@@ -390,9 +390,11 @@ extension AppDelegate {
             if known.insert(device.uid).inserted { appeared.append(device.uid) }
         }
         localOrder = available.map(\.uid)
-        handleExclusiveLocal(present: Set(outputs.map(\.uid)))   // local change
+        localPresent = Set(outputs.map(\.uid))
+        if !priorityActive { handleExclusiveLocal(present: localPresent) }   // local change
         syncLocalOutputs(available: available, origin: .automatic)
         autoConnect(appeared.map { SpeakerKey.make(id: $0, airplay: false) })
+        applyPriority()   // SoloSync: after auto-connect, so the order wins
         pushModel()
     }
 

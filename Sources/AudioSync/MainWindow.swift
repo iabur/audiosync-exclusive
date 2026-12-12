@@ -2675,6 +2675,19 @@ struct SpeakerRow: View {
                        isOn: Binding(get: { model.actions.isExclusive(speaker.key) },
                                      set: { model.actions.setExclusive(speaker.key, $0) }))
             }
+            if speaker.tag != .cast {
+                // SoloSync: put the speaker in the priority order, or take it out.
+                if model.priorityKeys.contains(speaker.key) {
+                    Button("Remove from Speaker Priority") {
+                        model.actions.setPriority(model.priorityKeys.filter { $0 != speaker.key })
+                    }
+                } else {
+                    Button("Add to Speaker Priority") {
+                        model.actions.setPriority(model.priorityKeys + [speaker.key])
+                        model.actions.openPriority()
+                    }
+                }
+            }
             if speaker.paired || speaker.holdsCredentials {
                 Button(t.forgetPairing) { model.actions.forgetAirPlayPairing(speaker.id) }
                     .help(t.forgetPairingHelp)
@@ -3260,6 +3273,7 @@ private enum GearMenu {
         menu.addItem(MenuAction.item(t.newZone) { model.actions.newZone() })
         menu.addItem(MenuAction.item(t.refreshDevices) { model.actions.refreshDevices() })
         menu.addItem(.sectionHeader(title: t.menuGroupWindows))
+        menu.addItem(MenuAction.item("Speaker Priority…") { model.actions.openPriority() })
         menu.addItem(MenuAction.item(t.webRemoteMenu) { model.actions.openWebRemote() })
         menu.addItem(MenuAction.item(t.settingsMenu) { model.actions.openSettings() })
         menu.addItem(MenuAction.item(t.guideTitle) { model.actions.openGuide() })
