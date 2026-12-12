@@ -85,7 +85,7 @@ While the AirPods are connected, your other speakers (a HomePod, for example) st
 
 ### New name and logo
 
-SoloSync is AudioSync 0.9.4 under a new name, starting again at version **0.1.1**. If you used AudioSync before, your settings and permissions carry over.
+SoloSync has its own version numbers, starting at **0.1.1**.
 
 The app icon, menu bar icon and in-app mark are a new design: a pair of headphones with three sound bars between the ear cups.
 
