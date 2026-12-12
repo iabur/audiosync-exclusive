@@ -1,0 +1,725 @@
+// The equalizer window: on/off, the curve picker (presets, then saved
+// curves), the preamp and ten bands (32 Hz to 16 kHz, ±12 dB in 0.5 dB
+// steps), saving curves, and Reset. Opened with Ctrl+E or from the
+// Equalizer card.
+
+import { Palette } from "std-widgets.slint";
+import { Tokens } from "tokens.slint";
+import { Strings } from "strings.slint";
+import { FocusRing, Fluent, Glyph, Glyphs, MenuDivider, MenuPanel, MenuRepaint, MenuRoom, MenuRow, MenuState, NameField, LevelSlider, OverlayScrollView, SecondaryText, SmallButton, TextField, ToggleSwitch } from "widgets.slint";
+
+// A band's gain or label: the Mac's .caption2 (EqualizerWindow.swift:251, :261),
+// which macOS sets at 10 pt medium; Segoe draws 560 as its regular, so semibold.
+component BandText inherits HorizontalLayout {
+    in property <string> text;
+
+    height: 13px;
+
+    Text {
+        text: root.text;
+        font-size: Tokens.font-size-caption2;
+        font-weight: Fluent.weight-semibold;
+        color: Tokens.secondary-text;
+        horizontal-alignment: center;
+        vertical-alignment: bottom;
+        wrap: no-wrap;
+        accessible-role: none;
+    }
+}
+
+// One vertical gain slider with its value above and its label below.
+component Band inherits VerticalLayout {
+    in property <float> gain;
+    in property <string> short-label;
+    in property <string> name;
+    in property <float> max-gain;
+    in property <bool> faded;
+    callback changed(float);
+    // Where the press put the band (its first change since the last
+    // release): a release at another gain ends a drag, not a click.
+    property <float> press-gain;
+    property <bool> press-gain-set;
+
+    // EqualizerWindow.swift:249.
+    spacing: 6px;
+    // A drag replaces the slider's binding; keep it in step with the model.
+    changed gain => {
+        slider.value = root.gain;
+    }
+
+    // The Mac's 13 pt caption2 line (EqualizerWindow.swift:250, 12.5 pt from its
+    // middle to the track in the Mac's photo); Segoe UI's is 1 px taller, all leading.
+    BandText {
+        text: Strings.equalizer-gain(slider.value);
+    }
+
+    // Left and Right move the band as Up and Down do, as on the Mac.
+    FocusScope {
+        vertical-stretch: 1;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        // Home, End, Page Up and Page Down would throw the band far in one
+        // key; the Mac's band ignores them.
+        capture-key-pressed(event) => {
+            event.text == Key.Home || event.text == Key.End || event.text == Key.PageUp || event.text == Key.PageDown ? accept : reject
+        }
+        key-pressed(event) => {
+            if event.modifiers.control || event.modifiers.alt || event.modifiers.shift || event.modifiers.meta
+                || (event.text != Key.LeftArrow && event.text != Key.RightArrow) {
+                return reject;
+            }
+            slider.value = clamp(slider.value + (event.text == Key.RightArrow ? 0.5 : -0.5), -root.max-gain, root.max-gain);
+            root.changed(round(slider.value * 2) / 2);
+            accept
+        }
+        // Key releases stop here, so the slider's `released` means a click.
+        capture-key-released(event) => {
+            root.press-gain-set = false;
+            accept
+        }
+
+        HorizontalLayout {
+            alignment: center;
+
+            // The style's slider fills from -12 dB, so it only takes input; the track
+            // is drawn here, filled from 0 dB with a 0 dB tick, as on the Mac.
+            track := Rectangle {
+                // Where LevelSlider centers its 16 px knob, as the Mac's (EqualizerWindow.swift:318).
+                property <length> thumb-y: 8px + (self.height - 16px) * (root.max-gain - slider.value) / (2 * root.max-gain);
+                property <length> zero-y: round(self.height / 2 / 1px) * 1px;
+                width: 26px;
+                height: 140px;
+
+                // Only these fade with the equalizer off; the focus ring keeps its contrast.
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    opacity: root.faded ? Tokens.disabled-opacity : 1;
+
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        width: 4px;
+                        height: parent.height;
+                        border-radius: 2px;
+                        background: Palette.border;
+                    }
+
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: min(track.zero-y, track.thumb-y);
+                        width: 4px;
+                        height: abs(track.thumb-y - track.zero-y);
+                        // The Mac's tint (EqualizerWindow.swift:122), not the system accent.
+                        background: Tokens.teal;
+                    }
+
+                    // The Mac's 12 pt zero tick and white 16 pt knob (EqualizerWindow.swift:330-341).
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: track.zero-y;
+                        width: 12px;
+                        height: 1px;
+                        background: Tokens.text;
+                    }
+
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: track.thumb-y - 8px;
+                        width: 16px;
+                        height: 16px;
+                        border-radius: 8px;
+                        background: #ffffff;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        drop-shadow-blur: 1.5px;
+                        drop-shadow-offset-y: 0.5px;
+                        drop-shadow-color: #0000004d;
+                    }
+                }
+
+                // Tells the thumb the pointer is over the band; the slider still takes the press.
+                hover := TouchArea {
+                    x: (parent.width - self.width) / 2;
+                    width: 20px;
+                    height: parent.height;
+
+                    slider := LevelSlider {
+                        width: parent.width;
+                        height: parent.height;
+                        orientation: vertical;
+                        minimum: -root.max-gain;
+                        maximum: root.max-gain;
+                        step: 0.5;
+                        value: root.gain;
+                        opacity: 0;
+                        accessible-label: root.name;
+                        accessible-value: Strings.equalizer-gain-value(self.value);
+                        changed(value) => {
+                            if !root.press-gain-set {
+                                root.press-gain-set = true;
+                                root.press-gain = round(value * 2) / 2;
+                            }
+                            // The keyboard and the pointer both land on 0.5 dB steps;
+                            // a drag isn't snapped to `step`, so the knob, number and
+                            // Narrator follow the step too.
+                            self.value = round(value * 2) / 2;
+                            root.changed(self.value);
+                        }
+                        // Two clicks within the system's double-click time set 0 dB, as on the Mac.
+                        released => {
+                            if root.press-gain-set && round(self.value * 2) / 2 != root.press-gain {
+                                second-click.running = false;
+                            } else if second-click.running {
+                                second-click.running = false;
+                                self.value = 0;
+                                root.changed(0);
+                            } else {
+                                second-click.running = true;
+                            }
+                            root.press-gain-set = false;
+                        }
+                    }
+                }
+
+                FocusRing {
+                    x: hover.x - 3px;
+                    y: -3px;
+                    width: hover.width + 6px;
+                    height: parent.height + 6px;
+                    border-radius: Fluent.radius-control;
+                    visible-focus: slider.has-focus;
+                }
+            }
+        }
+
+        second-click := Timer {
+            interval: NameField.double-click;
+            running: false;
+            triggered => {
+                self.running = false;
+            }
+        }
+    }
+
+    BandText {
+        text: root.short-label;
+    }
+}
+
+// The curve menu, as the Mac's: the presets, the saved curves, then Save
+// Curve… and, while a saved curve shows, Rename and Delete it.
+component CurveMenu inherits Rectangle {
+    // The presets, then the saved curves.
+    in property <[string]> names;
+    in property <int> preset-count;
+    // -1 while no curve matches: the button then reads Custom.
+    in property <int> current;
+    in property <bool> saved-shown;
+    // The curve name dialog is open: the curve actions wait for it.
+    in property <bool> naming;
+    callback selected(int);
+    callback save();
+    callback rename();
+    callback delete();
+    // The menu claimed `serial` and needs the window `height` high to show whole.
+    callback opened(int, length);
+    property <string> shown: root.current >= 0 && root.current < root.names.length ? root.names[root.current] : Strings.equalizer-custom;
+    property <string> saved-name: root.saved-shown ? root.shown : "";
+
+    property <int> menu-serial;
+    // The window height the open menu asked for: the popup is sized before the window grows.
+    property <length> asked-height;
+
+    function open-menu() {
+        if MenuState.open != 0 && MenuState.open == root.menu-serial {
+            menu.close();
+            MenuState.open = 0;
+            return;
+        }
+        // A closing menu gives the focus back to what had it, which is also
+        // how it tells it closed; with nothing focused it couldn't.
+        focus.focus();
+        root.menu-serial = MenuState.claim();
+        root.asked-height = root.absolute-position.y + root.height + 4px + MenuRoom.rows(root.names.length + (root.saved-shown ? 3 : 1), root.names.length > root.preset-count ? 2 : 1) + 8px;
+        root.opened(root.menu-serial, root.asked-height);
+        menu.show();
+    }
+
+    // The Mac's pop-up button as its 2x screen captures measure it: 21 pt
+    // high across the 170 pt frame, an edge and soft shadow on light.
+    height: 21px;
+    width: 170px;
+    border-radius: 5px;
+    background: Fluent.native-control;
+    border-width: Tokens.dark ? 0px : 0.5px;
+    border-color: #00000026;
+    drop-shadow-blur: 1px;
+    drop-shadow-offset-y: 0.5px;
+    drop-shadow-color: Fluent.native-control-shadow;
+    forward-focus: focus;
+    accessible-role: combobox;
+    accessible-label: Strings.equalizer-curve;
+    accessible-value: root.shown;
+    accessible-action-default => {
+        root.open-menu();
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.open-menu();
+        }
+
+        focus := FocusScope {
+            focus-on-click: false;
+            key-pressed(event) => {
+                if event.text == " " || event.text == Key.Return || event.text == Key.DownArrow {
+                    root.open-menu();
+                    return accept;
+                }
+                return reject;
+            }
+
+            HorizontalLayout {
+                padding-left: 9px;
+                padding-right: 2px;
+                spacing: 4px;
+
+                Text {
+                    text: root.shown;
+                    color: Tokens.text;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    accessible-role: none;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+
+                    tile := Rectangle {
+                        width: 17px;
+                        height: 17px;
+                        border-radius: 4px;
+                        background: Tokens.teal;
+
+                        Glyph {
+                            glyph: Glyphs.chevron-down;
+                            font-size: 9px;
+                            color: #ffffff;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusRing {
+        visible-focus: focus.has-focus;
+        border-radius: root.border-radius;
+    }
+
+    menu := PopupWindow {
+        x: -MenuRoom.margin;
+        y: root.height + 4px - MenuRoom.margin;
+        width: max(root.width + 2 * MenuRoom.margin, 240px + 2 * MenuRoom.margin, panel.preferred-width);
+        close-policy: close-on-click-outside;
+        // The window cuts a popup at its edge, so a long list stops 8 px
+        // above the window's bottom and its rows scroll.
+        height: MenuRoom.height > 0px ? min(panel.preferred-height, max(MenuRoom.height, root.asked-height) - root.absolute-position.y - root.height - 12px + 2 * MenuRoom.margin) : panel.preferred-height;
+
+        panel := MenuPanel {
+            count: root.names.length + (root.saved-shown ? 3 : 1);
+            // A row the keys pick scrolls into view: 24 px rows, a 9 px divider before the saved curves and before Save Curve….
+            changed current => {
+                if self.current >= 0 {
+                    let top = self.current * 24px + (self.current >= root.preset-count && root.names.length > root.preset-count ? 9px : 0px) + (self.current >= root.names.length ? 9px : 0px);
+                    if top < -list.content-y {
+                        list.content-y = -top;
+                    } else if top + 24px > list.visible-height - list.content-y {
+                        list.content-y = list.visible-height - top - 24px;
+                    }
+                }
+            }
+            close-requested => {
+                menu.close();
+            }
+
+            list := OverlayScrollView {
+                preferred-width: rows.preferred-width;
+                preferred-height: rows.preferred-height;
+                content-height: rows.preferred-height;
+
+                rows := VerticalLayout {
+                    width: list.visible-width;
+
+                    for i in root.preset-count: MenuRow {
+                        index: i;
+                        text: root.names[i];
+                        current <=> panel.current;
+                        keyboard <=> panel.keyboard;
+                        pulse: panel.pulse;
+                        done <=> panel.done;
+                        activated => {
+                            root.selected(i);
+                        }
+                    }
+
+                    if root.names.length > root.preset-count: MenuDivider { }
+
+                    for i in root.names.length - root.preset-count: MenuRow {
+                        index: root.preset-count + i;
+                        text: root.names[root.preset-count + i];
+                        current <=> panel.current;
+                        keyboard <=> panel.keyboard;
+                        pulse: panel.pulse;
+                        done <=> panel.done;
+                        activated => {
+                            root.selected(root.preset-count + i);
+                        }
+                    }
+
+                    MenuDivider { }
+
+                    MenuRow {
+                        index: root.names.length;
+                        text: Strings.equalizer-save-curve;
+                        check-column: true;
+                        enabled: !root.naming;
+                        step: panel.step;
+                        count: panel.count;
+                        current <=> panel.current;
+                        keyboard <=> panel.keyboard;
+                        pulse: panel.pulse;
+                        done <=> panel.done;
+                        activated => {
+                            menu.close();
+                            root.save();
+                        }
+                    }
+
+                    if root.saved-shown: MenuRow {
+                        index: root.names.length + 1;
+                        text: Strings.equalizer-rename-curve(root.saved-name);
+                        check-column: true;
+                        enabled: !root.naming;
+                        step: panel.step;
+                        count: panel.count;
+                        current <=> panel.current;
+                        keyboard <=> panel.keyboard;
+                        pulse: panel.pulse;
+                        done <=> panel.done;
+                        activated => {
+                            root.rename();
+                            menu.close();
+                        }
+                    }
+
+                    if root.saved-shown: MenuRow {
+                        index: root.names.length + 2;
+                        text: Strings.equalizer-delete-curve(root.saved-name);
+                        check-column: true;
+                        enabled: !root.naming;
+                        step: panel.step;
+                        count: panel.count;
+                        current <=> panel.current;
+                        keyboard <=> panel.keyboard;
+                        pulse: panel.pulse;
+                        done <=> panel.done;
+                        activated => {
+                            root.delete();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component EqualizerWindow inherits Window {
+    in property <bool> enabled;
+    in property <float> preamp;
+    in property <[float]> gains;
+    in property <[float]> band-hz;
+    in property <float> max-gain: 12;
+    // The presets, then the saved curves.
+    in property <[string]> preset-names;
+    in property <int> preset-count;
+    // -1 while no curve matches: the picker then shows "Custom", which is
+    // not an entry.
+    in property <int> preset-index;
+    // Whether the picker shows a saved curve, which Rename and Delete act on.
+    in property <bool> saved-curve-shown;
+    // The curve name dialog doesn't block this window, so its buttons wait
+    // for it.
+    in property <bool> name-dialog-open;
+    // The entry the picker shows (tests read it).
+    out property <int> picker-shown-index: root.preset-index;
+    // Save Curve… names the curve in a field in place of the menu;
+    // the suggestion is its placeholder.
+    in-out property <bool> naming-curve;
+    in property <string> curve-suggestion;
+    callback enabled-toggled(bool);
+    callback preamp-changed(float);
+    callback gain-changed(int, float);
+    callback preset-selected(int);
+    callback save-curve();
+    // What was typed, and whether Return ended it rather than the focus leaving.
+    callback curve-named(string, bool);
+    callback rename-curve();
+    callback delete-curve();
+    callback reset();
+    callback close-requested();
+    // Ctrl+Q, the gear's Exit, from this window.
+    callback exit-requested();
+    // Ctrl+1 to Ctrl+9: recall the preset in that place (spec S261).
+    callback preset-shortcut(int);
+    // F1, Ctrl+N and F5: the main window's menu items of those shortcuts.
+    callback help-requested();
+    callback new-zone-requested();
+    callback refresh-devices();
+    // Ctrl+, Ctrl+E and Ctrl+0: Settings, the Equalizer and the main window.
+    callback settings-requested();
+    callback equalizer-requested();
+    callback main-window-requested();
+
+    title: Strings.equalizer-title;
+    icon: @image-url("../res/audiosync-tile-256.png");
+    // The Mac panel's system window grey (#F0EFEF, #2C2C2A in its 2x photos).
+    background: Tokens.settings-window;
+    min-width: 520px;
+    max-width: 520px;
+    // Fixed in size, as on the Mac; the photo test reads it.
+    // A popup can't leave its window, so it grows while the curve menu is
+    // open to show the whole menu, as the Mac's does past the window's edge.
+    out property <length> fit-height: MenuState.open != 0 && MenuState.open == root.curve-menu-serial ? max(content.preferred-height, root.curve-menu-height) : content.preferred-height;
+    property <int> curve-menu-serial;
+    property <length> curve-menu-height;
+    min-height: root.fit-height;
+    max-height: root.fit-height;
+    default-font-family: Fluent.font;
+    default-font-weight: Fluent.weight-regular;
+    default-font-size: Tokens.font-size-body;
+    // Key events go to the focused item, so Escape needs the scope focused.
+    forward-focus: keys;
+    init => {
+        MenuRoom.height = self.height;
+    }
+    changed height => {
+        MenuRoom.height = self.height;
+    }
+
+    // Called each time the window opens, so Escape works before anything
+    // inside is clicked.
+    public function take-focus() {
+        root.naming-curve = false;
+        keys.focus();
+    }
+
+    changed enabled => {
+        power.checked = root.enabled;
+    }
+
+    MenuRepaint { }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            // Escape drops the curve name, even before the field has the focus.
+            if event.text == Key.Escape && root.naming-curve {
+                root.naming-curve = false;
+                return accept;
+            }
+            if event.text == Key.Escape || (event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta && event.text.to-lowercase() == "w") {
+                root.close-requested();
+                return accept;
+            }
+            if event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta && event.text.to-lowercase() == "q" {
+                root.exit-requested();
+                return accept;
+            }
+            if event.text == Key.F1 && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta {
+                root.help-requested();
+                return accept;
+            }
+            if event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta && event.text.to-lowercase() == "n" {
+                root.new-zone-requested();
+                return accept;
+            }
+            if (event.text == Key.F5 && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta) || (event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta && event.text.to-lowercase() == "r") {
+                root.refresh-devices();
+                return accept;
+            }
+            if event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta && event.text == "," {
+                root.settings-requested();
+                return accept;
+            }
+            if event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta && event.text.to-lowercase() == "e" {
+                root.equalizer-requested();
+                return accept;
+            }
+            if event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta && event.text == "0" {
+                root.main-window-requested();
+                return accept;
+            }
+            if event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta && event.text.character-count == 1 && event.text.is-float() && event.text.to-float() >= 1 {
+                root.preset-shortcut(event.text.to-float());
+                return accept;
+            }
+            return reject;
+        }
+
+        content := VerticalLayout {
+            y: 0;
+            height: self.preferred-height;
+            padding: 18px;
+            spacing: 14px;
+
+            HorizontalLayout {
+                spacing: 12px;
+
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 0;
+                    power := ToggleSwitch {
+                        text: Strings.equalizer-title;
+                        headline: true;
+                        system-size: true;
+                        checked: root.enabled;
+                        accessible-label: Strings.equalizer-title;
+                        toggled => {
+                            root.enabled-toggled(self.checked);
+                            self.checked = root.enabled;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                if root.naming-curve: TextField {
+                    width: 220px;
+                    placeholder-text: root.curve-suggestion;
+                    accessible-label: Strings.curve-name-field-label;
+                    accessible-description: Strings.save-curve-message;
+                    init => {
+                        self.focus();
+                    }
+                    accepted(text) => {
+                        root.curve-named(text, true);
+                    }
+                    changed has-focus => {
+                        if !self.has-focus && root.naming-curve {
+                            root.curve-named(self.text, false);
+                        }
+                    }
+                }
+
+                if !root.naming-curve: Text {
+                    text: Strings.equalizer-curve;
+                    color: Tokens.text;
+                    vertical-alignment: center;
+                    accessible-role: none;
+                }
+
+                // Centred in the Mac's 170 pt frame (EqualizerWindow.swift:160).
+                if !root.naming-curve: HorizontalLayout {
+                    width: 170px;
+                    alignment: center;
+
+                    VerticalLayout {
+                        alignment: center;
+
+                        presets := CurveMenu {
+                            names: root.preset-names;
+                            preset-count: root.preset-count;
+                            current: root.preset-index;
+                            saved-shown: root.saved-curve-shown;
+                            naming: root.name-dialog-open;
+                            selected(index) => {
+                                root.preset-selected(index);
+                            }
+                            save => {
+                                root.save-curve();
+                            }
+                            rename => {
+                                root.rename-curve();
+                            }
+                            delete => {
+                                root.delete-curve();
+                            }
+                            opened(serial, height) => {
+                                root.curve-menu-serial = serial;
+                                root.curve-menu-height = height;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // The bands evenly spread; the preamp apart on the left.
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 6px;
+
+                Band {
+                    horizontal-stretch: 1;
+                    gain: root.preamp;
+                    short-label: Strings.equalizer-preamp;
+                    name: Strings.equalizer-preamp-accessibility;
+                    max-gain: root.max-gain;
+                    faded: !root.enabled;
+                    changed(value) => {
+                        root.preamp-changed(value);
+                    }
+                }
+
+                // The Mac's 170 pt divider at the bands' foot (EqualizerWindow.swift:164, :168).
+                VerticalLayout {
+                    alignment: end;
+                    Rectangle {
+                        width: 1px;
+                        height: 170px;
+                        background: Fluent.stroke;
+                    }
+                }
+
+                for gain[index] in root.gains: Band {
+                    horizontal-stretch: 1;
+                    gain: gain;
+                    short-label: Strings.equalizer-band-short(root.band-hz[index]);
+                    name: Strings.equalizer-band-name(root.band-hz[index]);
+                    max-gain: root.max-gain;
+                    faded: !root.enabled;
+                    changed(value) => {
+                        root.gain-changed(index, value);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+
+                SecondaryText {
+                    text: Strings.equalizer-caption(root.max-gain);
+                    // One line, as the Mac's (EqualizerWindow.swift:179); a wrapped
+                    // caption asks for its height at no width and grew the window 54 px.
+                    wrap: no-wrap;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                // The Mac's HouseButtonStyle (EqualizerWindow.swift:183): 13 pt, 26 pt high.
+                SmallButton {
+                    height: 26px;
+                    font-size: Tokens.font-size-body;
+                    text: Strings.equalizer-reset;
+                    accessible-label: Strings.equalizer-reset;
+                    clicked => {
+                        root.reset();
+                    }
+                }
+            }
+        }
+    }
+}

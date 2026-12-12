@@ -1,0 +1,1806 @@
+// The tray flyout: what the macOS app's menu bar panel offers, opened by
+// clicking the AudioSync icon in the notification area. Streaming on and
+// off, the newest notice, the source, the master volume, every zone with
+// its speakers under it and every other speaker, then Open AudioSync and Exit; the mark and
+// name open the main window. Escape or a click elsewhere closes it.
+
+import { Button } from "std-widgets.slint";
+import { Tokens } from "tokens.slint";
+import { AmbientArt, AmbientLook } from "ambient.slint";
+import { IncomingCover, OutgoingSong, SlideLook, SlidLine, TrackMotion } from "track_slide.slint";
+import { Strings } from "strings.slint";
+import { Availability, CastList, CastState, DeviceVolumeHint, NoticeItem, PresetItem, UpdateButton, RowState, SourceLook, SpeakerItem, SpeakerKind, ZoneItem } from "types.slint";
+import { Announcer, BrandMark, DeviceIcons, Divider, FocusRing, Fluent, Glyph, Glyphs, KindIcon, LabelTip, ChoiceLine, LinkButton, MarqueeText, MasterVolume, MenuDivider, MenuPanel, MenuRepaint, MenuRoom, MenuRow, SourceMenuRow, MenuState, NoticeStack, OverlayScrollView, PairPicker, QuietText, SecondaryText, SpeakerBadge, PowerSwitch, Wordmark, ZoneArrowFocus, Motion, FoldPane } from "widgets.slint";
+
+// The Mac panel's row text size, smaller than the window's on Windows.
+global PanelText {
+    out property <length> row: 13px;
+}
+
+// The preset row under the source (spec S260, S264): Presets, the name of
+// the preset picked last on a line under it; its menu lists every
+// preset, the current one checked, and recalls the one chosen.
+component PresetPicker inherits Rectangle {
+    in property <[PresetItem]> presets;
+    // The name of the preset picked last; empty while none is.
+    in property <string> current;
+    callback recalled(string);
+
+    property <int> menu-serial;
+
+    function open-menu() {
+        if MenuState.open != 0 && MenuState.open == root.menu-serial {
+            menu.close();
+            MenuState.open = 0;
+            return;
+        }
+        // A closing menu gives the focus back to what had it, which is also
+        // how it tells it closed; with nothing focused it couldn't.
+        focus.focus();
+        root.menu-serial = MenuState.claim();
+        menu.show();
+    }
+
+    min-height: 36px;
+    border-radius: Fluent.radius-control;
+    background: touch.pressed ? Fluent.pressed : touch.has-hover ? Fluent.hover : transparent;
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: Strings.presets;
+    accessible-value: root.current != "" ? root.current : Strings.choose-preset;
+    accessible-action-default => {
+        root.open-menu();
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.open-menu();
+        }
+
+        focus := FocusScope {
+            focus-on-click: false;
+            key-pressed(event) => {
+                if event.text == " " || event.text == Key.Return {
+                    root.open-menu();
+                    return accept;
+                }
+                return reject;
+            }
+
+            row := HorizontalLayout {
+                // On the column of the volume icon below, centred in the Mac's 26 pt icon box with
+                // the label at its 35 pt text column, the chevron's edge on the volume number's
+                // (WindowRules.swift:1113-1116, :1139).
+                padding-left: 5px;
+                padding-right: 15px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 14px;
+
+                // The glyphs stay on the label's line when the name's line shows.
+                VerticalLayout {
+                    alignment: center;
+                    icon := Glyph {
+                        glyph: Glyphs.presets;
+                        color: Tokens.text;
+                        width: 16px;
+                        height: label.preferred-height;
+                    }
+
+                    Rectangle {
+                        height: name.min-height;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    label := Text {
+                        text: Strings.presets;
+                        color: Tokens.text;
+                        accessible-role: none;
+                    }
+
+                    name := ChoiceLine {
+                        text: root.current;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    chevron := Glyph {
+                        glyph: Glyphs.chevron-down;
+                        font-size: 10px;
+                        color: Tokens.secondary-text;
+                        height: label.preferred-height;
+                    }
+
+                    Rectangle {
+                        height: name.min-height;
+                    }
+                }
+            }
+        }
+    }
+
+    FocusRing {
+        visible-focus: focus.has-focus;
+        border-radius: root.border-radius;
+    }
+
+    menu := PopupWindow {
+        x: -MenuRoom.margin;
+        y: root.height + 4px - MenuRoom.margin;
+        width: max(root.width + 2 * MenuRoom.margin, 200px + 2 * MenuRoom.margin, panel.preferred-width);
+        close-policy: close-on-click-outside;
+
+        panel := MenuPanel {
+            count: root.presets.length;
+            close-requested => {
+                menu.close();
+            }
+
+            for preset[i] in root.presets: MenuRow {
+                index: i;
+                text: preset.name;
+                checks: true;
+                checked: preset.current;
+                current <=> panel.current;
+                keyboard <=> panel.keyboard;
+                pulse: panel.pulse;
+                done <=> panel.done;
+                activated => {
+                    root.recalled(preset.id);
+                }
+            }
+        }
+    }
+}
+
+// The hero's source menu, borderless as the Mac panel's: the source's name
+// and an arrow in grey; its menu checks the current source and ends with
+// Several Apps.
+component SourceMenu inherits Rectangle {
+    in property <[string]> sources;
+    in property <[SourceLook]> looks;
+    in property <int> current;
+    callback selected(int);
+    callback several-apps-requested();
+    property <string> name: root.current >= 0 && root.current < root.sources.length ? root.sources[root.current] : Strings.source-system;
+
+    property <int> menu-serial;
+
+    function open-menu() {
+        if MenuState.open != 0 && MenuState.open == root.menu-serial {
+            menu.close();
+            MenuState.open = 0;
+            return;
+        }
+        // A closing menu gives the focus back to what had it, which is also
+        // how it tells it closed; with nothing focused it couldn't.
+        focus.focus();
+        root.menu-serial = MenuState.claim();
+        menu.show();
+    }
+
+    min-width: 0px;
+    preferred-width: row.preferred-width;
+    min-height: row.preferred-height;
+    border-radius: Fluent.radius-control;
+    background: touch.pressed ? Fluent.pressed : touch.has-hover ? Fluent.hover : transparent;
+    forward-focus: focus;
+    accessible-role: combobox;
+    accessible-label: Strings.source-label;
+    accessible-value: root.name;
+    accessible-action-default => {
+        root.open-menu();
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.open-menu();
+        }
+
+        focus := FocusScope {
+            focus-on-click: false;
+            key-pressed(event) => {
+                if event.text == " " || event.text == Key.Return || event.text == Key.DownArrow {
+                    root.open-menu();
+                    return accept;
+                }
+                return reject;
+            }
+
+            row := HorizontalLayout {
+                padding-left: 2px;
+                padding-right: 2px;
+                spacing: 6px;
+
+                label := Text {
+                    text: root.name;
+                    horizontal-stretch: 1;
+                    color: Tokens.secondary-text;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+
+                chevron := Glyph {
+                    glyph: Glyphs.chevron-down;
+                    font-size: 10px;
+                    color: Tokens.secondary-text;
+                }
+            }
+        }
+    }
+
+    FocusRing {
+        visible-focus: focus.has-focus;
+        border-radius: root.border-radius;
+    }
+
+    menu := PopupWindow {
+        x: -MenuRoom.margin;
+        y: root.height + 4px - MenuRoom.margin;
+        width: max(270px + 2 * MenuRoom.margin, panel.preferred-width);
+        close-policy: close-on-click-outside;
+
+        panel := MenuPanel {
+            count: root.sources.length + 1;
+            close-requested => {
+                menu.close();
+            }
+
+            for source[index] in root.sources: SourceMenuRow {
+                index: index;
+                text: source;
+                checked: index == root.current;
+                look: root.looks[index];
+                above: root.looks[max(index - 1, 0)].kind;
+                current <=> panel.current;
+                keyboard <=> panel.keyboard;
+                pulse: panel.pulse;
+                done <=> panel.done;
+                activated => {
+                    root.selected(index);
+                }
+            }
+
+            MenuDivider { }
+
+            MenuRow {
+                height: 24px;
+                index: root.sources.length;
+                text: Strings.source-mix-more;
+                check-column: true;
+                current <=> panel.current;
+                keyboard <=> panel.keyboard;
+                pulse: panel.pulse;
+                done <=> panel.done;
+                activated => {
+                    root.several-apps-requested();
+                }
+            }
+        }
+    }
+}
+
+// A compact row's round mark: a teal disc with a white glyph while it
+// plays, a teal ring while it is on and waits, a grey ring while off, and a
+// grey ring with a turning amber arc while it connects. The disc grows in
+// from 0.6 as the speaker starts playing, as the Mac's SpeakerBadge
+// (PowerMotion, MenuBar.swift); with animation effects off it fades in.
+component RowDisc inherits Rectangle {
+    in property <image> icon;
+    in property <bool> on;
+    in property <bool> plays;
+    in property <bool> connecting;
+    property <bool> filled: root.plays && !root.connecting;
+    property <float> fill: root.filled ? 1 : 0;
+    animate fill {
+        duration: Motion.on ? 250ms : 150ms;
+        easing: Motion.on ? ease-in-out : linear;
+    }
+
+    // The Mac panel's 26 pt.
+    width: 26px;
+    height: 26px;
+    border-radius: self.width / 2;
+    border-width: root.filled ? 0px : root.on && !root.connecting ? 2.5px : 1.5px;
+    // Brand.tealText, as the Mac's waiting ring (MenuBar.swift:2186).
+    border-color: root.on && !root.connecting ? Tokens.teal-text : Tokens.secondary-text;
+
+    Rectangle {
+        width: root.width * (Motion.on ? (0.6 + 0.4 * root.fill) : 1);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Tokens.teal;
+        opacity: root.fill;
+    }
+
+    // A quarter of amber ring turning once every 0.9 s; still with motion off.
+    if root.connecting: Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 26;
+        viewbox-height: 26;
+        commands: "M13 1 A12 12 0 0 1 24.79 10.75";
+        stroke: Tokens.warn;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        transform-rotation: Motion.on ? mod(animation-tick() / 1ms, 900) / 900 * 360deg : 0deg;
+    }
+
+    Image {
+        x: 5px;
+        y: 5px;
+        width: 16px;
+        height: 16px;
+        source: root.icon;
+        colorize: root.filled ? #ffffff : root.on && !root.connecting ? Tokens.teal-text : Tokens.secondary-text;
+        accessible-role: none;
+    }
+}
+
+// A compact row, one button as on the Mac: a click anywhere on it, Space or
+// Enter switches the speaker. The name, with the note of a speaker or zone
+// that is on but can't play right now at the right (a zone's count first)
+// ("In use by another app", "Reconnecting…", which Narrator reads as the
+// row's value), and a small glyph when a switched-on output's own volume in
+// Windows is low or muted (spec S198). The flyout has no volume sliders, so
+// the fix is in the main window; the hint itself is in the description.
+component FlyoutRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> name;
+    in property <string> label;
+    in property <string> description;
+    in property <RowState> state;
+    in property <bool> plays;
+    in property <bool> enabled: true;
+    in property <DeviceVolumeHint> device-volume;
+    // The hint's text, the glyph's tooltip (DeviceVolumeViews.swift:57).
+    in property <string> device-volume-tip;
+    // A zone's count, before the note; and what Narrator reads as the
+    // row's value instead of its state.
+    in property <string> caption;
+    // The note the main window row gives (Strings.speaker-note).
+    in property <string> note;
+    in property <string> value-text;
+    // A renamed speaker's own name, shown in the row's tooltip; else empty.
+    in property <string> system-name;
+    // The kind's glyph after the name, where `show-kind` is set.
+    in property <SpeakerKind> kind;
+    in property <bool> show-kind;
+    // A zone's speakers start past its arrow.
+    in property <length> indent;
+    in property <CastState> cast-state;
+    in property <Availability> availability;
+    in property <bool> code-every-time;
+    // False while the flyout is hidden, so a long name's timer rests.
+    in property <bool> live: true;
+    // MenuBar.swift: an on speaker whose Cast session or AirPlay link is
+    // being made again.
+    property <bool> connecting: root.state != RowState.off && (root.cast-state == CastState.connecting || root.cast-state == CastState.reconnecting || root.state == RowState.reconnecting);
+    property <string> availability-note: Strings.speaker-availability(root.availability, root.code-every-time, root.state);
+    callback toggled();
+    // The row gained (true) or lost (false) keyboard focus.
+    callback focus-changed(bool);
+
+    min-height: 36px;
+    border-radius: Tokens.radius-row;
+    background: !root.enabled ? transparent : touch.pressed ? Fluent.pressed : touch.has-hover ? Fluent.row-hover : transparent;
+    animate background { duration: touch.has-hover ? Fluent.row-hover-in : 0ms; }
+    forward-focus: focus;
+    // A toggle button, not a switch: see ToggleSwitch.
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.state != RowState.off;
+    accessible-value: root.value-text != "" ? root.value-text : Strings.value(root.state, root.name);
+    // The value already reads a state note; any other note leads.
+    accessible-description: Strings.flyout-speaker-description(root.description, root.note == Strings.row-note(root.state, root.name) ? "" : root.note);
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.toggled();
+    }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                root.toggled();
+                return accept;
+            }
+            return reject;
+        }
+        focus-changed-event => {
+            root.focus-changed(self.has-focus);
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.toggled();
+        }
+
+        // Narrator reads the device name from the row instead.
+        Tooltip {
+            LabelTip {
+                text: Strings.speaker-tooltip(root.name, root.system-name);
+                max-tip-width: root.width;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 6px + root.indent;
+        padding-right: 6px;
+        padding-top: 3px;
+        padding-bottom: 3px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            disc := RowDisc {
+                icon: root.icon;
+                on: root.state != RowState.off;
+                plays: root.plays;
+                connecting: root.connecting;
+                opacity: root.enabled ? 1 : Tokens.disabled-opacity;
+            }
+        }
+
+        // One line, as in the Mac's menu bar panel: the name and its kind,
+        // then the note at the right.
+        HorizontalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+
+            // No stretch, so a long note ends in "…" before the name does,
+            // as on the Mac.
+            Rectangle {
+                horizontal-stretch: 0;
+                min-width: 0px;
+                preferred-width: name-label.preferred-width;
+                max-width: name-label.preferred-width;
+                min-height: name-label.preferred-height;
+
+                // Too long, it scrolls as the Mac's ScrollingTitle; cut with
+                // "…" with motion off. The tooltip has the whole name.
+                name-label := MarqueeText {
+                    live: root.live;
+                    width: 100%;
+                    height: 100%;
+                    text: root.name;
+                    font-size: PanelText.row;
+                    font-weight: Fluent.weight-regular;
+                    accessible-role: none;
+                }
+            }
+
+            if root.show-kind: KindIcon {
+                kind: root.kind;
+                clicked => {
+                    if root.enabled {
+                        root.toggled();
+                    }
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            // The Mac's AvailabilityNote leads with a lock or a triangle, 3 apart.
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                alignment: end;
+                spacing: 3px;
+
+                if root.availability-note != "": Glyph {
+                    glyph: root.availability == Availability.needs-code || root.code-every-time ? Glyphs.lock : Glyphs.warning;
+                    font-size: 10px;
+                    color: Tokens.secondary-text;
+                }
+
+                if Strings.speaker-caption(root.caption, root.note) != "": QuietText {
+                    text: Strings.speaker-caption(root.caption, root.note);
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    color: root.connecting ? Tokens.warn : Tokens.secondary-text;
+                }
+            }
+        }
+
+        if root.device-volume != DeviceVolumeHint.none: Glyph {
+            glyph: Glyphs.device-volume(root.device-volume);
+            font-size: 12px;
+            // At the row's right edge, as the Mac's: no share of the spare width.
+            horizontal-stretch: 0;
+            color: Tokens.secondary-text;
+
+            // Narrator reads the hint from the row's description.
+            TouchArea {
+                enabled: root.enabled;
+                clicked => {
+                    root.toggled();
+                }
+
+                Tooltip {
+                    LabelTip {
+                        text: root.device-volume-tip;
+                        max-tip-width: root.width;
+                    }
+                }
+            }
+        }
+    }
+
+    FocusRing {
+        visible-focus: focus.has-focus;
+        border-radius: root.border-radius;
+    }
+}
+
+// A zone's row, routed like its header in the main window: only the round
+// toggle switches the zone, and a click anywhere else on the row, the name
+// and the arrow included, shows or hides its speakers. Left and Right on the
+// toggle do that from the keyboard, and so do Space and Enter on the arrow,
+// a Tab stop of its own as on the Mac.
+// A row that comes or goes: it fades and moves 6 px over the Mac panel's
+// 0.35 s ease-out, 35 ms after the row before it (MenuBar.swift:1961-1965,
+// WindowRules.swift:857-862), at once with animation effects off.
+component RowEase inherits Rectangle {
+    in property <bool> fresh;
+    in property <bool> leaving;
+    in property <int> index;
+    property <float> shown: root.fresh || root.leaving ? 0 : 1;
+    init => {
+        if !root.leaving {
+            root.shown = 1;
+        }
+    }
+    changed leaving => {
+        root.shown = root.leaving ? 0 : 1;
+    }
+    animate shown {
+        duration: Motion.on ? 350ms : 0ms;
+        delay: Motion.on ? root.index * 35ms : 0ms;
+        easing: ease-out;
+    }
+    // The row's 36 px floor too: a plain Rectangle sizes it to its 32 px content.
+    height: max(content.min-height, content.preferred-height);
+
+    content := Rectangle {
+        y: (root.shown - 1) * 6px;
+        width: parent.width;
+        height: max(self.min-height, self.preferred-height);
+        opacity: root.shown;
+
+        @children
+    }
+
+    // Over a leaving row, so no click or hover reaches it.
+    if root.leaving: TouchArea { }
+}
+
+// The Mac's AirPlayProblemView, compact (MenuBar.swift:2098-2126): a red
+// triangle and the message, then an underlined Retry, all in Brand.errorText.
+component AirPlayProblemRow inherits HorizontalLayout {
+    in property <string> message;
+    callback retry();
+
+    spacing: 8px;
+    accessible-role: groupbox;
+
+    Glyph {
+        glyph: Glyphs.warning;
+        font-size: Tokens.font-size-subheadline;
+        color: Tokens.error-text;
+        vertical-alignment: center;
+    }
+
+    Text {
+        text: root.message;
+        font-size: Tokens.font-size-subheadline;
+        color: Tokens.error-text;
+        wrap: word-wrap;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+
+    retry-link := Rectangle {
+        accessible-role: button;
+        accessible-label: Strings.notice-retry-label;
+        accessible-action-default => {
+            root.retry();
+        }
+        forward-focus: retry-focus;
+        preferred-width: retry-text.preferred-width;
+
+        retry-focus := FocusScope {
+            key-pressed(event) => {
+                if event.text == " " || event.text == Key.Return {
+                    root.retry();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.retry();
+            }
+        }
+
+        retry-text := Text {
+            text: Strings.notice-retry;
+            font-size: Tokens.font-size-subheadline;
+            color: Tokens.error-text;
+            vertical-alignment: center;
+        }
+
+        // Slint draws no underline: a hairline under the word instead.
+        Rectangle {
+            y: (parent.height + retry-text.preferred-height) / 2 - 1px;
+            height: 1px;
+            background: Tokens.error-text;
+        }
+
+        FocusRing {
+            visible-focus: retry-focus.has-focus;
+        }
+    }
+}
+
+component FlyoutZoneHeader inherits Rectangle {
+    in property <ZoneItem> item;
+    callback toggled();
+    callback expanded-changed(bool);
+    // The toggle, or the arrow in its place, gained (true) or lost (false)
+    // keyboard focus.
+    callback focus-changed(bool);
+    property <bool> live: root.item.present > 0;
+    property <string> count: root.item.total == 0 ? Strings.zone-empty : Strings.speaker-caption(Strings.zone-count(root.item.on, root.item.total, root.item.waiting, root.item.present, root.item.in-pair), Strings.row-note(root.item.state, root.item.waiting-name));
+
+    border-radius: Fluent.radius-control;
+    background: hover.has-hover ? Fluent.hover : transparent;
+    animate background { duration: Fluent.fast; }
+
+    hover := TouchArea {
+        clicked => {
+            root.expanded-changed(!root.item.expanded);
+        }
+
+        // The fold arrow first, then the badge, the name and the count at
+        // the right.
+        HorizontalLayout {
+            spacing: 8px;
+            padding-top: 4px;
+            padding-bottom: 4px;
+            // The arrow and circle where the Mac panel puts them, the circle
+            // 32 px from the panel's edge.
+            padding-left: 4px;
+            padding-right: 8px;
+
+            VerticalLayout {
+                alignment: center;
+
+                Rectangle {
+                    width: 12px;
+                    height: 16px;
+                    accessible-role: button;
+                    accessible-label: root.item.expanded ? Strings.hide-zone-speakers(root.item.name) : Strings.show-zone-speakers(root.item.name);
+                    accessible-value: root.live ? "" : root.count;
+                    // No expanded state, as on the main window's arrow: UI Automation offers Invoke.
+                    accessible-action-default => {
+                        root.expanded-changed(!root.item.expanded);
+                    }
+
+                    ZoneArrowFocus {
+                        expanded: root.item.expanded;
+                        expanded-changed(open) => {
+                            root.expanded-changed(open);
+                        }
+                        focus-changed(focused) => {
+                            root.focus-changed(focused);
+                        }
+                    }
+
+                    // Turns a quarter with the fold, as the main window's (PanelZoneHeader.swift:31).
+                    Rectangle {
+                        transform-rotation: root.item.expanded ? 90deg : 0deg;
+                        animate transform-rotation {
+                            duration: Motion.on ? 250ms : 0ms;
+                            easing: ease-in-out;
+                        }
+
+                        Glyph {
+                            glyph: Glyphs.chevron-right;
+                            font-size: 12px;
+                            color: Tokens.secondary-text;
+                        }
+                    }
+                }
+            }
+
+            // The mark of the speaker rows, under the zone's toggle.
+            zone-disc := Rectangle {
+                width: 26px;
+                height: 26px;
+
+                RowDisc {
+                    icon: DeviceIcons.zone16;
+                    on: root.item.state != RowState.off;
+                    plays: root.item.state == RowState.playing;
+                    opacity: root.live ? 1 : Tokens.disabled-opacity;
+                }
+
+                SpeakerBadge {
+                    bare: true;
+                    size: 26px;
+                    state: root.item.state;
+                    enabled: root.live;
+                    narrated: root.live;
+                    label: Strings.zone-label(root.item.name);
+                    value-text: Strings.zone-value(root.item.on, root.item.total, root.item.waiting);
+                    description: Strings.row-note(root.item.state, root.item.waiting-name);
+                    expandable: true;
+                    expanded: root.item.expanded;
+                    toggled => {
+                        root.toggled();
+                    }
+                    focus-changed(focused) => {
+                        root.focus-changed(focused);
+                    }
+                    expanded-changed(open) => {
+                        root.expanded-changed(open);
+                    }
+                }
+            }
+
+            // No stretch, so the count ends in "…" before the name does.
+            Rectangle {
+                horizontal-stretch: 0;
+                min-width: 0px;
+                preferred-width: zone-name.preferred-width;
+                max-width: zone-name.preferred-width;
+                min-height: zone-name.preferred-height;
+
+                zone-name := Text {
+                    width: 100%;
+                    height: 100%;
+                    text: root.item.name;
+                    font-size: PanelText.row;
+                    color: Tokens.text;
+                    font-weight: Fluent.weight-regular;
+                    opacity: root.live ? 1 : Tokens.disabled-opacity;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+            }
+
+            QuietText {
+                text: root.count;
+                horizontal-stretch: 1;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                wrap: no-wrap;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// One part of the flyout as it opens, as the Mac panel's: it fades in and
+// rises 6 px into place, 35 ms after the part above it. Under Windows'
+// Animation effects off it shows at once, as the Mac's under Reduce Motion.
+component IntroPart inherits Rectangle {
+    in property <int> index;
+    in property <bool> revealed: true;
+    out property <length> offset: content.y;
+    // Back to the start at once, so the next open plays in full.
+    property <duration> intro-delay: root.revealed && Motion.on ? 90ms + root.index * 35ms : 0ms;
+    property <duration> intro-duration: root.revealed && Motion.on ? 440ms : 0ms;
+
+    // The part's own size: an offset child would not lend it.
+    min-width: content.min-width;
+    min-height: content.min-height;
+    preferred-width: content.preferred-width;
+    preferred-height: content.preferred-height;
+    max-height: content.max-height;
+    opacity: root.revealed ? 1 : 0;
+    animate opacity {
+        delay: root.intro-delay;
+        duration: root.intro-duration;
+        easing: cubic-bezier(0.22, 0.61, 0.36, 1);
+    }
+
+    content := VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        y: root.revealed ? 0px : 6px;
+        animate y {
+            delay: root.intro-delay;
+            duration: root.intro-duration;
+            easing: cubic-bezier(0.22, 0.61, 0.36, 1);
+        }
+
+        @children
+    }
+}
+
+// A text button of the flyout's footer, as the Mac panel's Open AudioSync and Quit.
+component FooterButton inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    callback clicked();
+
+    height: 24px;
+    border-radius: Tokens.radius-control;
+    background: touch.pressed ? Fluent.pressed : touch.has-hover ? Tokens.text.with-alpha(0.07) : transparent;
+    animate background { duration: Fluent.fast; }
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+
+        words := Text {
+            text: root.text;
+            font-size: Tokens.font-size-callout;
+            color: Tokens.secondary-text;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    FocusRing {
+        visible-focus: focus.has-focus;
+        border-radius: root.border-radius;
+    }
+}
+
+export component TrayFlyout inherits Window {
+    in property <bool> running;
+    // The header's mark breathes (mark_breath in src/window_rules.rs).
+    in property <bool> mark-breathes;
+    in property <string> status;
+    // Two slots in one place, so the old and the new status cross-fade as
+    // the Mac's header does (MenuBar.swift, .transition(.opacity)); the new
+    // text goes to the slot that is fading out.
+    property <string> status-a;
+    property <string> status-b;
+    property <float> status-mix: 1;
+    animate status-mix {
+        duration: Motion.on ? 250ms : 150ms;
+        easing: ease-in-out;
+    }
+    init => {
+        self.status-a = self.status;
+    }
+    changed status => {
+        if self.status-mix > 0.5 {
+            self.status-b = self.status;
+            self.status-mix = 0;
+        } else {
+            self.status-a = self.status;
+            self.status-mix = 1;
+        }
+    }
+    in property <[string]> sources;
+    // Each source's section and icon, in the order of sources.
+    in property <[SourceLook]> source-looks;
+    in property <int> source-index;
+    in property <bool> source-is-input;
+    // The chosen input device's channel pairs; none up to two channels.
+    in property <[string]> input-pairs;
+    in property <int> input-pair-index;
+    // The note under the source while an input device plays through an
+    // AirPlay speaker; empty hides it.
+    in property <string> live-input-hint;
+    in property <float> master-volume;
+    in property <int> master-volume-waves;
+    // The speakers in no zone: this PC's, then the connected ones.
+    in property <[SpeakerItem]> this-pc;
+    in property <[SpeakerItem]> speakers;
+    in property <[ZoneItem]> zones;
+    in property <[PresetItem]> presets;
+    in property <string> current-preset;
+    // What plays, as the main window's Now Playing card shows it.
+    in property <bool> now-playing-shown;
+    in property <string> now-playing-title;
+    in property <string> now-playing-subtitle;
+    in property <bool> now-playing-has-artwork;
+    in property <image> now-playing-artwork;
+    in property <AmbientLook> now-playing-ambient;
+    in property <SlideLook> now-playing-slide;
+    // While a slide moves, each frame takes its look at its own tick.
+    in property <bool> now-playing-moving;
+    property <SlideLook> now-playing-look: root.now-playing-moving ? TrackMotion.slide(animation-tick()) : root.now-playing-slide;
+    in property <OutgoingSong> now-playing-outgoing;
+    // AirPlay discovery has run for 20 seconds without finding a speaker.
+    in property <bool> airplay-none-found;
+    // Every speaker present is hidden.
+    in property <bool> all-hidden;
+    in property <bool> connected-all-hidden;
+    // AirPlay discovery runs and has found no speaker yet, short of 20 s.
+    in property <bool> airplay-searching;
+    in property <CastList> cast-list;
+    // Streaming is on with every speaker off.
+    in property <bool> no-speaker-on;
+    // The newest notice only (or none); `notice-count` counts them all.
+    in property <[NoticeItem]> notices;
+    in property <int> notice-count;
+    // What Narrator says about a new notice, while the app wants it said
+    // here (empty otherwise).
+    in property <string> notice-announcement;
+    // Why AirPlay stopped, while its notice is up; empty otherwise.
+    in property <string> airplay-problem;
+    // Whether the flyout is up; set by the app as it shows and hides.
+    in property <bool> shown: true;
+    callback power-toggled(bool);
+    callback source-selected(int);
+    // Several Apps… under the source: opens the main window's list.
+    callback several-apps-requested();
+    callback input-pair-selected(int);
+    callback master-volume-changed(float);
+    callback master-mute-toggled();
+    callback speaker-toggled(string);
+    callback zone-toggled(string);
+    // A zone's speakers shown (true) or hidden; the flyout keeps its own
+    // fold state.
+    callback zone-expanded-changed(string, bool);
+    callback preset-recall-requested(string);
+    // Ctrl+1 to Ctrl+9: recall the preset in that place (spec S261).
+    callback preset-shortcut(int);
+    callback notice-dismissed(int);
+    callback notices-dismissed-all();
+    // Show How on a notice: open its guide.
+    callback notice-guide-requested(int);
+    // Retry on a notice: start AirPlay again.
+    callback notice-retry-requested(int);
+    // Open Privacy Settings on a notice.
+    callback notice-privacy-requested(int);
+    // Fix It on the double-audio notice.
+    callback notice-silent-output-requested();
+    callback notice-update-button-pressed(UpdateButton);
+    // Open Network Settings under the no-speakers note.
+    callback network-settings-requested();
+    callback open-app();
+    callback exit-app();
+    callback close-requested();
+
+    title: Strings.flyout-title;
+    no-frame: true;
+    always-on-top: true;
+    width: 300px;
+    // True once Windows draws the flyout's rounded frame (border and shadow).
+    in property <bool> rounded;
+    // Set false then true by the app as the flyout opens: its parts fade in
+    // and rise into place one after another, as the Mac panel's do.
+    in property <bool> revealed: true;
+    background: Tokens.dark ? Tokens.background : Tokens.surface;
+    default-font-family: Fluent.font;
+    default-font-weight: Fluent.weight-regular;
+    default-font-size: Tokens.font-size-body;
+    // Key events go to the focused item, so Escape needs the scope focused.
+    forward-focus: focus;
+
+    // Whether a control that a refresh can remove has keyboard focus: the
+    // notice's buttons (dismiss, Show How), the buttons for more notices and
+    // Dismiss All, a zone or speaker row, or the Add by Address link. Slint
+    // leaves nothing focused when the focused control is removed, and
+    // Escape then does nothing until Tab, so the app calls
+    // `take-focus` when a refresh removed the part that held it. A removed
+    // control never reports losing focus; `take-focus` clears these. (The
+    // stack gets one notice, so its own Dismiss All stays hidden; the row
+    // under it has one.)
+    out property <bool> notice-focused;
+    out property <bool> more-notices-focused;
+    out property <bool> zone-focused;
+    out property <bool> speaker-focused;
+    out property <bool> network-settings-focused;
+    // The height that shows every part down to the buttons, which the app
+    // sizes the window to: Slint's own preferred height counts a wrapped
+    // notice as one line. The parts sit at the top, so this holds at any
+    // window height.
+    out property <length> fit-height: root.footer-bottom + 8px;
+    // Each frame of a zone's fold changes it; the app then sizes the window
+    // again, so no gap opens under the rows and nothing is cut.
+    callback fit-height-changed();
+    changed fit-height => {
+        root.fit-height-changed();
+    }
+    // How much less room the zones and speakers list gets, set by the app
+    // on a screen too short for the whole flyout; the list scrolls.
+    in property <length> list-cut;
+    // How much less room everything between the header and the buttons
+    // gets, set by the app when the list is at its floor or absent and the
+    // screen is still too short; that part scrolls.
+    in property <length> body-cut;
+    // Where the buttons end, which `fit-height` reads.
+    out property <length> footer-bottom: footer.absolute-position.y + footer.height;
+    // For the layout tests (src/view.rs): the height Windows makes the window at.
+    out property <length> made-height: root.preferred-height;
+    // For the motion test: how far the first part sits below its place.
+    out property <length> content-offset: header-part.offset;
+
+    // Called each time the flyout opens (the last focused control may be
+    // gone, and Escape must work before anything inside is clicked), and
+    // when a refresh removed the control that had the focus.
+    public function take-focus() {
+        root.notice-focused = false;
+        root.more-notices-focused = false;
+        root.zone-focused = false;
+        root.speaker-focused = false;
+        root.network-settings-focused = false;
+        focus.focus();
+    }
+
+    changed running => {
+        power.checked = root.running;
+    }
+
+    MenuRepaint { }
+
+    // Without the system's rounded frame, draw the edge.
+    Rectangle {
+        border-width: root.rounded ? 0px : 1px;
+        border-color: Tokens.separator;
+    }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.close-requested();
+                return accept;
+            }
+            if event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta && event.text.character-count == 1 && event.text.is-float() && event.text.to-float() >= 1 {
+                root.preset-shortcut(event.text.to-float());
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            alignment: start;
+            padding: 14px;
+            padding-bottom: 8px;
+            spacing: 10px;
+
+            header-part := IntroPart {
+                index: 0;
+                revealed: root.revealed;
+
+                HorizontalLayout {
+                    // The mark on the panel's 14 px edge, as on the Mac (MenuBar.swift:1779).
+                    padding-left: -6px;
+                    spacing: 10px;
+
+                    // The mark and name open the main window, the first stop for
+                    // Tab, as on the Mac.
+                    brand := Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: Fluent.radius-control;
+                        background: brand-touch.pressed ? Fluent.pressed : brand-touch.has-hover ? Fluent.hover : transparent;
+                        animate background { duration: Fluent.fast; }
+                        forward-focus: brand-focus;
+                        accessible-role: button;
+                        accessible-label: Strings.open-app-status(root.status);
+                        accessible-action-default => {
+                            root.open-app();
+                        }
+
+                        brand-focus := FocusScope {
+                            focus-on-click: false;
+                            key-pressed(event) => {
+                                if event.text == " " || event.text == Key.Return {
+                                    root.open-app();
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                        }
+
+                        brand-touch := TouchArea {
+                            clicked => {
+                                root.open-app();
+                            }
+
+                            Tooltip {
+                                brand-tip := LabelTip {
+                                    text: Strings.open-app;
+                                    max-tip-width: 240px;
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            spacing: 9px;
+
+                            VerticalLayout {
+                                alignment: center;
+                                brand-mark := BrandMark {
+                                    running: root.running;
+                                    breathes: root.mark-breathes;
+                                    width: 22px;
+                                    height: 22px;
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                // The Mac's 1 pt under the wordmark (MenuBar.swift:1808).
+                                spacing: 1px;
+                                Wordmark {
+                                    size: 15px;
+                                    dim: !root.running;
+                                }
+
+                                Rectangle {
+                                    min-height: status-a-text.preferred-height;
+                                    status-a-text := QuietText {
+                                        width: parent.width;
+                                        // .subheadline, as the Mac's status (MenuBar.swift:1813).
+                                        font-size: Tokens.font-size-subheadline;
+                                        text: root.status-a;
+                                        opacity: root.status-mix;
+                                    }
+
+                                    QuietText {
+                                        width: parent.width;
+                                        font-size: Tokens.font-size-subheadline;
+                                        text: root.status-b;
+                                        opacity: 1 - root.status-mix;
+                                    }
+                                }
+                            }
+                        }
+
+                        FocusRing {
+                            visible-focus: brand-focus.has-focus;
+                            border-radius: parent.border-radius;
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 0;
+                        width: power.width;
+                        power := PowerSwitch {
+                            y: (parent.height - self.height) / 2;
+                            text: Strings.streaming-switch;
+                            checked: root.running;
+                            toggled => {
+                                root.power-toggled(self.checked);
+                                // Show what the engine did, even if it refused.
+                                self.checked = root.running;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Between the header and the buttons, all of it scrolls when the
+            // screen is too short even for the list at its three rows. Its
+            // height comes from where the parts end: a layout's preferred
+            // height measures a wrapped notice as one line.
+            // Wider than the parts it holds, so the rows' hover reaches past
+            // their circles without the scroll view cutting it.
+            HorizontalLayout {
+                padding-left: -6px;
+                padding-right: -6px;
+
+                body-view := OverlayScrollView {
+                    property <length> natural: body-end.y - body.spacing;
+                    height: max(48px, self.natural - root.body-cut);
+                    content-height: self.natural;
+
+                    body := VerticalLayout {
+                        // At the top: its trailing spacing makes it taller than the
+                        // view, which would otherwise centre it and cut its first part.
+                        y: 0px;
+                        height: self.preferred-height;
+                        alignment: start;
+                        padding-left: 6px;
+                        padding-right: 6px;
+                        spacing: 10px;
+
+                        if root.notices.length > 0: IntroPart {
+                            index: 1;
+                            revealed: root.revealed;
+
+                            VerticalLayout {
+                                // The Mac's 6 pt between the text and the footer.
+                                spacing: 6px;
+
+                                NoticeStack {
+                                    notices: root.notices;
+                                    compact: true;
+                                    capped: root.notice-count > 1;
+                                    dismissed(id) => {
+                                        root.notice-dismissed(id);
+                                    }
+                                    dismissed-all => {
+                                        root.notices-dismissed-all();
+                                    }
+                                    guide-requested(id) => {
+                                        root.notice-guide-requested(id);
+                                    }
+                                    retry-requested(id) => {
+                                        root.notice-retry-requested(id);
+                                    }
+                                    privacy-requested(id) => {
+                                        root.notice-privacy-requested(id);
+                                    }
+                                    silent-output-requested => {
+                                        root.notice-silent-output-requested();
+                                    }
+                                    update-button-pressed(button) => {
+                                        root.notice-update-button-pressed(button);
+                                    }
+                                    button-focus-changed(focused) => {
+                                        root.notice-focused = focused;
+                                    }
+                                }
+
+                                if root.notice-count > root.notices.length: HorizontalLayout {
+                                    alignment: space-between;
+                                    // In the newest notice's text column, as the Mac's
+                                    // (MenuBar.swift:2804-2833): past its 18 px glyph and
+                                    // 8 px gap, short of its 16 px X and 8 px gap.
+                                    padding-left: 26px;
+                                    padding-right: 24px;
+                                    more := LinkButton {
+                                        text: Strings.more-notices(root.notice-count - root.notices.length);
+                                        label: self.text;
+                                        text-color: Tokens.text;
+                                        clicked => {
+                                            root.open-app();
+                                        }
+                                        changed keyboard-focused => {
+                                            root.more-notices-focused = more.keyboard-focused || all.keyboard-focused;
+                                        }
+                                    }
+
+                                    all := LinkButton {
+                                        text: Strings.dismiss-all-notices;
+                                        label: Strings.dismiss-all-notices;
+                                        text-color: Tokens.text;
+                                        clicked => {
+                                            root.notices-dismissed-all();
+                                        }
+                                        changed keyboard-focused => {
+                                            root.more-notices-focused = more.keyboard-focused || all.keyboard-focused;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // The Mac panel's hero: the cover, or the source's icon,
+                        // beside the source menu with the song under it, and the
+                        // input's channel pair below.
+                        IntroPart {
+                            index: 2;
+                            revealed: root.revealed;
+
+                            hero-card := Rectangle {
+                                border-radius: Tokens.radius-card;
+                                background: Fluent.hero;
+
+                                // The cover's colour while the sound moves (MenuBar.swift:2361-2368),
+                                // the old cover's until the slide ends.
+                                if root.now-playing-shown: Rectangle {
+                                    border-radius: Tokens.radius-card;
+                                    background: (root.now-playing-look.sliding ? root.now-playing-outgoing.tint : root.now-playing-ambient.tint-color).with-alpha(root.now-playing-ambient.tint);
+                                }
+
+                                VerticalLayout {
+                                    padding: 10px;
+                                    spacing: 6px;
+
+                                    HorizontalLayout {
+                                        spacing: 11px;
+
+                                        // Unscaled, so the incoming cover lands where the old one shrinks from.
+                                        cover-place := Rectangle {
+                                            width: 48px;
+                                            height: 48px;
+
+                                            cover-tile := Rectangle {
+                                                property <bool> has-artwork: root.now-playing-look.sliding ? root.now-playing-outgoing.has-artwork : root.now-playing-has-artwork;
+                                                width: 48px;
+                                                height: 48px;
+                                                border-radius: 9px;
+                                                clip: true;
+                                                transform-scale: 1 - root.now-playing-look.old-shrink;
+                                                opacity: 1 - root.now-playing-look.old-fade;
+
+                                                if root.now-playing-shown && cover-tile.has-artwork: Image {
+                                                    width: parent.width;
+                                                    height: parent.height;
+                                                    source: root.now-playing-look.sliding ? root.now-playing-outgoing.artwork : root.now-playing-artwork;
+                                                    image-fit: cover;
+                                                    accessible-role: none;
+                                                }
+
+                                                if !(root.now-playing-shown && cover-tile.has-artwork): Glyph {
+                                                    width: parent.width;
+                                                    height: parent.height;
+                                                    glyph: root.source-is-input ? Glyphs.microphone : Glyphs.volume-high;
+                                                    color: Tokens.secondary-text;
+                                                    // The Mac's symbol keeps its own size in a 22 pt frame (MenuBar.swift:2509-2522): 17 pt wide in its photos.
+                                                    font-size: 17px;
+                                                }
+
+                                                Rectangle {
+                                                    background: #000000.with-alpha(root.now-playing-look.old-dim);
+                                                }
+
+                                                Rectangle {
+                                                    border-radius: parent.border-radius;
+                                                    border-width: 1px;
+                                                    border-color: Tokens.text.with-alpha(0.1);
+                                                }
+                                            }
+                                        }
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            spacing: 2px;
+                                            horizontal-stretch: 1;
+
+                                            // The name on the title's line, its hover box reaching past it, and
+                                            // the button across the card with its chevron at the edge, as the Mac's.
+                                            HorizontalLayout {
+                                                padding-left: -2px;
+                                                // The Mac's 13 pt body line (MenuBar.swift:2382); Segoe UI's is 2 px taller.
+                                                SourceMenu {
+                                                    height: 16px;
+                                                    horizontal-stretch: 1;
+                                                    sources: root.sources;
+                                                    looks: root.source-looks;
+                                                    current: root.source-index;
+                                                    selected(index) => {
+                                                        root.source-selected(index);
+                                                    }
+                                                    several-apps-requested => {
+                                                        root.several-apps-requested();
+                                                    }
+                                                }
+                                            }
+
+                                            if root.now-playing-shown: VerticalLayout {
+                                                spacing: 1px;
+                                                accessible-role: groupbox;
+                                                accessible-label: Strings.now-playing;
+
+                                                // The Mac's 19 and 16 pt lines, never squeezed under the cover's
+                                                // height, so the artist keeps its own line above the wave
+                                                // (MenuBar.swift:2385-2393).
+                                                song-title := SlidLine {
+                                                    height: 19px;
+                                                    text: root.now-playing-title;
+                                                    old-text: root.now-playing-outgoing.title;
+                                                    sliding: root.now-playing-look.sliding;
+                                                    font-size: Tokens.font-size-title3;
+                                                    font-weight: Fluent.weight-semibold;
+                                                    offset: root.now-playing-look.title-offset;
+                                                    fade: root.now-playing-look.title-fade;
+                                                    old-offset: root.now-playing-look.old-text-offset;
+                                                    old-fade: root.now-playing-look.old-text-fade;
+                                                }
+
+                                                if root.now-playing-subtitle != "" || (root.now-playing-look.sliding && root.now-playing-outgoing.subtitle != ""): song-artist := SlidLine {
+                                                    height: 16px;
+                                                    text: root.now-playing-subtitle;
+                                                    old-text: root.now-playing-outgoing.subtitle;
+                                                    sliding: root.now-playing-look.sliding;
+                                                    text-color: Tokens.secondary-text;
+                                                    offset: root.now-playing-look.subtitle-offset;
+                                                    fade: root.now-playing-look.subtitle-fade;
+                                                    old-offset: root.now-playing-look.old-text-offset;
+                                                    old-fade: root.now-playing-look.old-text-fade;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if root.now-playing-shown: wave := AmbientArt {
+                                        height: 16px;
+                                        look: root.now-playing-ambient;
+                                    }
+
+                                    if root.input-pairs.length > 0: VerticalLayout {
+                                        spacing: 4px;
+
+                                        SecondaryText {
+                                            text: Strings.input-channels-label;
+                                        }
+
+                                        PairPicker {
+                                            model: root.input-pairs;
+                                            chosen: root.input-pair-index;
+                                            picked(index) => {
+                                                root.input-pair-selected(index);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.live-input-hint != "": SecondaryText {
+                            text: root.live-input-hint;
+                        }
+
+                        // Recall only: the main window saves, renames and deletes.
+                        if root.presets.length > 0: IntroPart {
+                            index: 3;
+                            revealed: root.revealed;
+
+                            PresetPicker {
+                                presets: root.presets;
+                                current: root.current-preset;
+                                recalled(id) => {
+                                    root.preset-recall-requested(id);
+                                }
+                            }
+                        }
+
+                        // This PC's speakers sit with the volume, above the divider, as
+                        // in the Mac panel; the zones and connected speakers come after.
+                        IntroPart {
+                            index: 4;
+                            revealed: root.revealed;
+
+                            VerticalLayout {
+                                // The knob 12 px from the preset icon and this PC's first circle, as in the
+                                // Mac panel: the icon sits 10 px over its row's bottom, the knob 8 px inside.
+                                // Under the card, the Mac's 2 px cardToVolume over its 18 pt row
+                                // (WindowRules.swift:1128) puts the knob 21 px down, not this 32 px row's 26.
+                                padding-top: root.presets.length > 0 ? -16px : -5px;
+                                spacing: -1px;
+
+                                MasterVolume {
+                                    volume: root.master-volume;
+                                    waves: root.master-volume-waves;
+                                    // Brand.secondaryText in the panel (MenuBar.swift:2978).
+                                    icon-color: Tokens.secondary-text;
+                                    // The Mac's 26 pt icon box, 9 pt to the track and to the 25 pt number, 15 pt
+                                    // from the edge (MenuBar.swift:1833-1846, WindowRules.swift:1113, :1139).
+                                    button-size: 26px;
+                                    row-height: 32px;
+                                    spacing: 1px;
+                                    number-gap: 17px;
+                                    padding-right: 15px;
+                                    mute-toggled => {
+                                        root.master-mute-toggled();
+                                    }
+                                    changed(value) => {
+                                        root.master-volume-changed(value);
+                                    }
+                                }
+
+                                // In full, as the Mac's above its divider; only the list under it scrolls.
+                                // Rows reach 6 px left of their circles, 14 px from the panel's
+                                // edge, and 8 px from the other, as on the Mac (MenuBar.swift:1778, :1871, :1873).
+                                HorizontalLayout {
+                                    padding-left: -6px;
+                                    padding-right: -6px;
+
+                                    this-pc-view := OverlayScrollView {
+                                        height: this-pc-list.preferred-height;
+
+                                        this-pc-list := VerticalLayout {
+                                            for speaker[index] in root.this-pc: RowEase {
+                                                fresh: speaker.fresh;
+                                                leaving: speaker.leaving;
+                                                index: index;
+
+                                                FlyoutRow {
+                                                    icon: DeviceIcons.glyph16(speaker.headphone-name ? SpeakerKind.headphones : speaker.kind, speaker.product);
+                                                    name: speaker.name;
+                                                    label: speaker.cast-group ? Strings.cast-group-label(speaker.name, speaker.cast-group-note) : Strings.speaker-label(speaker.name, speaker.kind, speaker.product, speaker.show-kind, speaker.system-name);
+                                                    description: Strings.flyout-speaker-description(Strings.help(speaker.state), Strings.device-volume-hint(speaker.device-volume, speaker.device-volume-percent));
+                                                    note: Strings.speaker-note(speaker);
+                                                    system-name: speaker.system-name;
+                                                    state: speaker.state;
+                                                    plays: speaker.plays;
+                                                    cast-state: speaker.cast-state;
+                                                    availability: speaker.availability;
+                                                    code-every-time: speaker.code-every-time;
+                                                    live: root.shown;
+                                                    device-volume: speaker.device-volume;
+                                                    device-volume-tip: Strings.device-volume-hint(speaker.device-volume, speaker.device-volume-percent);
+
+                                                    toggled => {
+                                                        root.speaker-toggled(speaker.id);
+                                                    }
+                                                    focus-changed(focused) => {
+                                                        root.speaker-focused = focused;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 12 px from this PC's circles to the line and on to the list's
+                                // first, as in the Mac panel: rows set their circle 5 px inside.
+                                Rectangle {
+                                    height: 6px;
+                                    rows-divider := Divider {
+                                        // With none, rowsToDivider's 7 px under the Mac's 18 pt
+                                        // volume row (WindowRules.swift:1135), 16 under the knob.
+                                        y: root.this-pc.length > 0 ? 8px : 2px;
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.no-speaker-on && (root.zones.length > 0 || root.speakers.length > 0 || root.this-pc.length > 0): SecondaryText {
+                            text: Strings.no-speaker-on;
+                        }
+
+                        // "No speakers found" waits for 20 seconds of AirPlay discovery;
+                        // until then it says it looks, as the main window's note does.
+                        // Otherwise it is the main window's note itself.
+                        if root.zones.length == 0 && root.speakers.length == 0 && !(root.this-pc.length > 0 && root.connected-all-hidden): IntroPart {
+                            index: 5;
+                            revealed: root.revealed;
+
+                            // Text alone, no beating dot before it, as the Mac's note (MenuBar.swift:1857-1867).
+                            none-note := HorizontalLayout {
+                                property <bool> both-none: root.airplay-none-found && root.cast-list == CastList.none-found;
+                                property <string> list-note: root.airplay-none-found ? (self.both-none || root.cast-list == CastList.quiet ? Strings.no-speakers : Strings.airplay-none-found) : root.airplay-searching ? (root.cast-list == CastList.none-found || root.cast-list == CastList.failed ? Strings.looking-for-airplay-speakers : Strings.looking-for-speakers) : Strings.connected-none;
+                                property <string> cast-note: self.both-none || self.list-note == Strings.looking-for-speakers ? "" : Strings.cast-list(root.cast-list);
+                                property <string> text: root.this-pc.length == 0 && root.all-hidden ? Strings.flyout-all-hidden : root.this-pc.length == 0 && root.airplay-none-found ? Strings.no-speakers : self.cast-note == "" ? self.list-note : self.list-note == Strings.connected-none ? self.cast-note : self.list-note + " " + self.cast-note;
+                                spacing: 10px;
+                                // The Mac's 2 pt above and below (MenuBar.swift:1868), less the 6 px
+                                // that the divider's box adds over its dividerToList (WindowRules.swift:1137),
+                                // less 1 px: Segoe's 11 px line sets its letters 1 px lower than SF's.
+                                padding-top: -5px;
+                                padding-bottom: 2px;
+
+                                SecondaryText {
+                                    text: none-note.text;
+                                    horizontal-stretch: 1;
+                                    // The Mac panel's .subheadline (MenuBar.swift:1865).
+                                    font-size: Tokens.font-size-subheadline;
+                                }
+                            }
+                        }
+
+                        // Linux has no Settings page to open.
+                        if root.zones.length == 0 && root.speakers.length == 0 && root.airplay-none-found && !root.all-hidden && !root.connected-all-hidden && Platform.os != OperatingSystemType.linux: HorizontalLayout {
+                            alignment: start;
+                            LinkButton {
+                                text: Strings.open-network-settings;
+                                label: Strings.open-network-settings;
+                                clicked => {
+                                    root.network-settings-requested();
+                                }
+                                changed keyboard-focused => {
+                                    root.network-settings-focused = self.keyboard-focused;
+                                }
+                            }
+                        }
+
+                        if root.zones.length > 0 || root.speakers.length > 0: IntroPart {
+                            index: 5;
+                            revealed: root.revealed;
+
+                            HorizontalLayout {
+                                padding-left: -6px;
+                                padding-right: -6px;
+
+                                list-view := OverlayScrollView {
+                                    // Every row; on a screen too short for them it scrolls, six
+                                    // rows at least, as the Mac panel's.
+                                    height: min(list.preferred-height, max(6 * 36px, list.preferred-height - root.list-cut));
+
+                                    list := VerticalLayout {
+                                        for zone in root.zones: VerticalLayout {
+                                            accessible-role: groupbox;
+                                            accessible-label: zone.name;
+
+                                            FlyoutZoneHeader {
+                                                item: zone;
+                                                toggled => {
+                                                    root.zone-toggled(zone.id);
+                                                }
+                                                expanded-changed(open) => {
+                                                    root.zone-expanded-changed(zone.id, open);
+                                                }
+                                                focus-changed(focused) => {
+                                                    root.zone-focused = focused;
+                                                }
+                                            }
+
+                                            // Its speakers while it is unfolded, 13 px in, as
+                                            // the Mac panel sets them under the arrow.
+                                            zone-members := FoldPane {
+                                                open: zone.expanded;
+
+                                                for speaker in zone-members.shown ? zone.members : []: FlyoutRow {
+                                                    indent: 13px;
+                                                    icon: DeviceIcons.glyph16(speaker.headphone-name ? SpeakerKind.headphones : speaker.kind, speaker.product);
+                                                    name: speaker.name;
+                                                    label: speaker.cast-group ? Strings.cast-group-label(speaker.name, speaker.cast-group-note) : Strings.speaker-label(speaker.name, speaker.kind, speaker.product, speaker.show-kind, speaker.system-name);
+                                                    description: Strings.flyout-speaker-description(Strings.help(speaker.state), Strings.device-volume-hint(speaker.device-volume, speaker.device-volume-percent));
+                                                    caption: speaker.zone-note;
+                                                    note: Strings.speaker-note(speaker);
+                                                    system-name: speaker.system-name;
+                                                    kind: speaker.kind;
+                                                    show-kind: speaker.show-kind && !speaker.cast-group;
+                                                    state: speaker.state;
+                                                    plays: speaker.plays;
+                                                    cast-state: speaker.cast-state;
+                                                    availability: speaker.availability;
+                                                    code-every-time: speaker.code-every-time;
+                                                    live: root.shown;
+                                                    enabled: !speaker.missing;
+                                                    device-volume: speaker.device-volume;
+                                                    device-volume-tip: Strings.device-volume-hint(speaker.device-volume, speaker.device-volume-percent);
+                                                    toggled => {
+                                                        root.speaker-toggled(speaker.id);
+                                                    }
+                                                    focus-changed(focused) => {
+                                                        root.speaker-focused = focused;
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        for speaker[index] in root.speakers: RowEase {
+                                            fresh: speaker.fresh;
+                                            leaving: speaker.leaving;
+                                            index: index;
+
+                                            FlyoutRow {
+                                                icon: DeviceIcons.glyph16(speaker.headphone-name ? SpeakerKind.headphones : speaker.kind, speaker.product);
+                                                name: speaker.name;
+                                                label: speaker.cast-group ? Strings.cast-group-label(speaker.name, speaker.cast-group-note) : Strings.speaker-label(speaker.name, speaker.kind, speaker.product, speaker.show-kind, speaker.system-name);
+                                                description: Strings.flyout-speaker-description(Strings.help(speaker.state), Strings.device-volume-hint(speaker.device-volume, speaker.device-volume-percent));
+                                                note: Strings.speaker-note(speaker);
+                                                system-name: speaker.system-name;
+                                                kind: speaker.kind;
+                                                show-kind: speaker.show-kind && !speaker.cast-group;
+                                                state: speaker.state;
+                                                plays: speaker.plays;
+                                                cast-state: speaker.cast-state;
+                                                availability: speaker.availability;
+                                                code-every-time: speaker.code-every-time;
+                                                live: root.shown;
+                                                device-volume: speaker.device-volume;
+                                                device-volume-tip: Strings.device-volume-hint(speaker.device-volume, speaker.device-volume-percent);
+
+                                                toggled => {
+                                                    root.speaker-toggled(speaker.id);
+                                                }
+                                                focus-changed(focused) => {
+                                                    root.speaker-focused = focused;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // AirPlay comes last in the list, so what's wrong with it goes
+                        // right after it, as on the Mac.
+                        if root.airplay-problem != "": AirPlayProblemRow {
+                            message: root.airplay-problem;
+                            retry => {
+                                root.notice-retry-requested(-1);
+                            }
+                        }
+
+                        if root.connected-all-hidden: SecondaryText {
+                            text: Strings.flyout-connected-hidden;
+                        }
+
+                        body-end := Rectangle {
+                            height: 0px;
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                // 8 under the rows, as the Mac's (MenuBar.swift:1765).
+                padding-top: -2px;
+
+                Divider { }
+            }
+
+            footer := IntroPart {
+                index: 6;
+                revealed: root.revealed;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    // The words on the panel's 14 px edges: the Mac's -6 pt row
+                    // around 6 pt button padding (MenuBar.swift:1773, :2091).
+                    padding-left: -6px;
+                    padding-right: -6px;
+                    // Exit's text 11 pt under the line, as the Mac's 2x TRAY-IDLE-terang
+                    // photo measures it (line ends at 870, text from 892).
+                    padding-top: -9px;
+
+                    FooterButton {
+                        text: Strings.open-app;
+                        label: Strings.open-app;
+                        clicked => {
+                            root.open-app();
+                        }
+                    }
+
+                    FooterButton {
+                        text: Strings.exit-short;
+                        label: Strings.exit-app;
+                        clicked => {
+                            root.exit-app();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.now-playing-shown && root.now-playing-look.sliding: IncomingCover {
+        look: root.now-playing-look;
+        at-x: cover-place.absolute-position.x;
+        at-y: cover-place.absolute-position.y;
+        size: cover-tile.width;
+        surface-width: root.width;
+        corner: cover-tile.border-radius;
+        base: Tokens.surface;
+        has-artwork: root.now-playing-has-artwork;
+        artwork: root.now-playing-artwork;
+        glyph: Glyphs.volume-high;
+        glyph-size: 22px;
+        edge: true;
+    }
+
+    Announcer {
+        said: root.notice-announcement;
+    }
+}
