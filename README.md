@@ -11,13 +11,12 @@
 </p>
 
 <p align="center">
-  <b>SoloSync</b>, based on AudioSync 0.9.4. Play your computer's sound on AirPlay, Google Cast, Bluetooth and every other speaker it knows, all at once and in sync.<br>
+  <b>SoloSync</b> plays your computer's sound on AirPlay, Google Cast, Bluetooth and every other speaker it knows, all at once and in sync.<br>
   This build adds <b>Speaker Priority</b>: put your speakers in order and only the highest one that's available plays.
 </p>
 
 <p align="center">
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-black?logo=apple">
-  <img alt="Based on AudioSync 0.9.4" src="https://img.shields.io/badge/based%20on-AudioSync%200.9.4-555">
   <img alt="GPL-3.0-or-later license" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue">
 </p>
 
