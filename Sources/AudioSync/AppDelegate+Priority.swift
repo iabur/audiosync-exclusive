@@ -82,6 +82,7 @@ extension AppDelegate {
             return
         }
         DebugTrace.log("[AudioSync] priority: playing \(top), available \(available)")
+        followPriorityWithOutput(top)
         var changed = false
         for key in speakerPriority {
             guard let (id, kind) = SpeakerKey.parseAny(key) else { continue }

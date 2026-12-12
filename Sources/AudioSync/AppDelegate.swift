@@ -212,6 +212,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var priorityNames: [String: String] = SpeakerPriority.loadNames()
     /// The available speakers in the priority list at the last pick.
     var priorityLastAvailable: [String]?
+    /// SoloSync: plays what the virtual device swallows and the session leaves out, straight to a local output.
+    let directPass = DirectPass()
+    var directPassTimer: Timer?
     var powerRestorePending = false
     var powerRestoreTries = 0
     /// The UIDs macOS lists as outputs now (not the rows kept from earlier).
@@ -498,6 +501,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         recoverLocalVolumes()   // before anything plays
         reconcileLocal()   // lists the local speakers; auto-connect may start streaming
         startSafetyNet()
+        startDirectPass()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.offerSoundDeviceIfNeeded() }
         if AppLifecycle.opensMainWindow(loginItemLaunch: loginItem) { showMainWindow() } else { updateDockIcon(closing: nil) }
         openPermissionSetupIfFirstRun()   // before the sender, whose discovery would offer Local Network alone
         // AudioSync's own sender and its discovery start, after the window,
@@ -767,6 +772,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.dataSourceWatch.stop()
             self.nameWatch.stop()
             self.engine.serviceRestarted()
+            self.restartDirectPass()
             self.devicesChanged()
         }
         let status = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address,
@@ -855,6 +861,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         appModel.dropDelayDrafts()
         safetyNetTimer?.invalidate()
         dueTimer?.invalidate()
+        directPassTimer?.invalidate()
+        directPass.stop()
         // Nothing needs to reach the views any more.
         localNetworkProbe.onChange = { _ in }
         stopEngine(.quitting)

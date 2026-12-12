@@ -211,6 +211,12 @@ POSSIBILITY OF SUCH DAMAGE.
 
 The wordmark SVGs in `brand/` are outlined from Poppins Medium.
 
+## SoloSync sound device
+
+| Component | License |
+|---|---|
+| [BlackHole](https://github.com/ExistentialAudio/BlackHole) 0.7.1, © Existential Audio Inc. (renamed and set up as the SoloSync virtual sound device, in `Contents/Resources/SoloSync.driver`; source in this repository as `driver/`) | GNU General Public License v3.0 |
+
 ## Windows app
 
 `desktop/` is the Windows 11 version of AudioSync. None of it is in the macOS

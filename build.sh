@@ -158,6 +158,11 @@ fonts=$(plist_value ATSApplicationFontsPath) || fonts=Fonts
 mkdir -p "$resources/$fonts"
 cp brand/fonts/Poppins-Medium.ttf "$resources/$fonts/"
 
+# SoloSync's virtual sound device (driver/, a renamed BlackHole), which the
+# app offers to install at its first launch.
+./driver/build-driver.sh >/dev/null || die "The SoloSync sound device didn't build (driver/build-driver.sh)"
+ditto .build/driver/SoloSync.driver "$resources/SoloSync.driver"
+
 # AudioSync's own license, the notices, and the license of everything the app
 # carries.
 cp LICENSE "$resources/LICENSE"

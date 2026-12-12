@@ -73,6 +73,8 @@ final class StreamEngine {
     var isStarting: Bool { starting }
 
     private let capture = SourceCapture()
+    /// What the running session's capture leaves out (`SourceCapture.uncovered`).
+    var uncovered: (processes: [AudioObjectID], excluding: Bool)? { isRunning ? capture.uncovered : nil }
     /// The running session's parts; nil while stopped or stopping.
     private var parts: EngineParts?
     /// Writes silence while the capture gives nothing, for the whole session,

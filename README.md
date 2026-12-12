@@ -70,6 +70,21 @@ A speaker in the list that isn't connected right now (AirPods in their case, for
 - Speakers that aren't in the list are left alone.
 - Google Cast speakers can't be added to the list.
 
+### SoloSync sound device
+
+SoloSync carries its own sound device, called **SoloSync**. It fixes the lip-sync on AirPlay speakers: YouTube and other video in Safari or Chrome waits for the sound, so lips and voice match on a HomePod.
+
+**Install it:** at first launch SoloSync asks **Install the SoloSync sound device?** Click **Install** and type your Mac password in macOS's own dialog. Sound stops for a few seconds while it installs. That's all.
+
+With **Play by Priority** on, SoloSync then moves your Mac's sound output for you:
+
+- **An AirPlay speaker is on top** (a HomePod, for example): the output goes to the **SoloSync** device. The source apps play on the HomePod, in step with the video.
+- **A local speaker is on top**: the output goes straight to that speaker.
+
+While the output is the SoloSync device, sound that doesn't go to the HomePod (apps outside your source, calls, notifications) plays at once on your top local speaker, such as the one on the headphone jack. Headsets with a microphone (AirPods) aren't used for this.
+
+If you clicked **Not Now**, SoloSync asks again at the next launch. To remove the device, delete `/Library/Audio/Plug-Ins/HAL/SoloSync.driver` and restart the Mac.
+
 ### Pause SoloSync When Connected
 
 AirPods move between your iPhone and Mac by themselves, but only when nothing else holds on to them. While SoloSync streams, it keeps the AirPods busy, so that automatic switching stops working.

@@ -349,6 +349,18 @@ final class SourceCapture {
             : CATapDescription(stereoMixdownOfProcesses: processes)
     }
 
+    /// What the session's tap leaves out besides AudioSync itself, for the
+    /// direct pass (`DirectPass`): the processes to tap, or with `excluding`
+    /// every process but them. Nil while no session captures.
+    var uncovered: (processes: [AudioObjectID], excluding: Bool)? {
+        guard let source, let own = AudioProcesses.processObject(for: getpid()) else { return nil }
+        switch source {
+        case .input: return ([own], true)
+        case .system, .mix(.allExcept, _): return (tapped.filter { $0 != own }.sorted(), false)
+        case .app, .mix(.only, _): return (Set(tapped).union([own]).sorted(), true)
+        }
+    }
+
     /// Whether the session's tap is an "all except" tap, the whole system's included.
     private var tapExcludes: Bool {
         if case .mix(.allExcept, _)? = source { return true }
