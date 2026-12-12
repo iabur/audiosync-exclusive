@@ -4,7 +4,7 @@
 // down) is what it is at the next launch: on starts streaming once a speaker
 // is ready, off stays off. Only the user's own clicks on the switch change it.
 
-import Foundation
+import AppKit
 
 enum PowerMemory {
     static let key = "streamingWanted"
@@ -28,12 +28,14 @@ extension AppDelegate {
         }
     }
 
-    /// Starts streaming for a switch that was on at quit. While the Mac is
-    /// still starting up a start can fail; it is tried again for about two
-    /// minutes (on the 30 s safety net and 10 s after a failure).
+    /// Starts streaming for a switch that was on at quit, once it can: a
+    /// speaker is ready and, for an app source, one of its apps is open. No
+    /// timed retries: a speaker appearing (the device list, AirPlay
+    /// discovery) or a source app opening (`sourceAppLaunched`) calls this
+    /// again. It stays pending until streaming runs or the user switches off.
     func resumePowerIfPending() {
         guard powerRestorePending else { return }
-        if engine.isRunning || userStopped || powerRestoreTries >= 12 {
+        if engine.isRunning || userStopped {
             powerRestorePending = false
             return
         }
@@ -41,13 +43,24 @@ extension AppDelegate {
         let hasSpeaker = StreamingPolicy.hasSpeaker(enabledAirPlay: playableAirPlay.union(castSwitchedOn),
                                                     enabledLocal: enabledLocal)
         guard hasSpeaker else { return }
-        powerRestoreTries += 1
-        autoStartFailed = false
-        DebugTrace.log("[AudioSync] power: starting, as it was on at quit (try \(powerRestoreTries))")
-        startEngine(origin: .automatic)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
-            guard let self, self.powerRestorePending else { return }
-            if self.engine.isRunning { self.powerRestorePending = false } else { self.resumePowerIfPending() }
+        let apps = audioSource.capturedApps
+        if !apps.isEmpty {
+            let open = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+            guard apps.contains(where: open.contains) else {
+                DebugTrace.log("[AudioSync] power: waiting for \(apps.joined(separator: ", ")) to open")
+                return
+            }
         }
+        autoStartFailed = false
+        DebugTrace.log("[AudioSync] power: starting, as it was on at quit")
+        startEngine(origin: .automatic)
+    }
+
+    /// An app opened: if it is one of the source's apps, a pending switch starts.
+    func sourceAppLaunched(_ bundleID: String?) {
+        guard powerRestorePending, let bundleID, audioSource.capturedApps.contains(bundleID) else { return }
+        DebugTrace.log("[AudioSync] power: \(bundleID) opened")
+        // A moment for the app to finish opening.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.resumePowerIfPending() }
     }
 }

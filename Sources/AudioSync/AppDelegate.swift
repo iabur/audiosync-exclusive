@@ -1,4 +1,5 @@
 import AppKit
+import Network
 import CoreAudio
 import CoreServices
 import ServiceManagement
@@ -214,9 +215,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var priorityLastAvailable: [String]?
     /// SoloSync: plays what the virtual device swallows and the session leaves out, straight to a local output.
     let directPass = DirectPass()
-    var directPassTimer: Timer?
+    /// Core Audio listeners that drive the direct pass (`startDirectPass`).
+    var directPassListeners: [HALListener] = []
+    var directPassVolumeListeners: [HALListener] = []
+    var directPassUpdateToken: UInt64 = 0
     var powerRestorePending = false
-    var powerRestoreTries = 0
     /// The UIDs macOS lists as outputs now (not the rows kept from earlier).
     var localPresent: Set<String> = []
     /// SoloSync: speakers that pause SoloSync while they are connected.
@@ -375,6 +378,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// The safety net's timer (`startSafetyNet`, S101).
     private var safetyNetTimer: Timer?
+    /// SoloSync: network changes stand in for the periodic safety net.
+    private var networkMonitor: NWPathMonitor?
     /// The one reconcile armed for something that falls due
     /// (`scheduleDueReconcile`), when it fires, and when the last one ran.
     private var dueTimer: Timer?
@@ -626,16 +631,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // the rest. Both run in the default run loop mode, so they pause while a
     // menu or a modal alert (a PIN prompt) is open.
 
-    /// The safety net, every `AppLifecycle.safetyNetInterval`: the AirPlay
-    /// speakers, then the local devices, for what no event reports.
+    /// SoloSync: no periodic safety net. The AirPlay speakers and the local
+    /// devices are looked at again when the network changes (Wi-Fi, a new
+    /// address), besides the device-list notices, AirPlay discovery and wake
+    /// that already drive them.
     func startSafetyNet() {
         safetyNetTimer?.invalidate()
-        safetyNetTimer = Timer.scheduledTimer(withTimeInterval: AppLifecycle.safetyNetInterval,
-                                              repeats: true) { [weak self] _ in
-            self?.reconcileAirPlaySpeakers()
-            self?.reconcileLocal(keepListed: true)
-            self?.resumePowerIfPending()
+        safetyNetTimer = nil
+        networkMonitor?.cancel()
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let status = path.status == .satisfied ? "up" : "down"
+                let wifi = path.usesInterfaceType(.wifi) ? ", Wi-Fi" : ""
+                DebugTrace.log("[AudioSync] network changed: \(status)\(wifi); looking at the speakers again")
+                self.reconcileAirPlaySpeakers()
+                self.reconcileLocal(keepListed: true)
+            }
         }
+        monitor.start(queue: DispatchQueue(label: "io.github.iabur.solosync.network"))
+        networkMonitor = monitor
     }
 
     /// Arms the AirPlay reconcile for the next thing that falls due with no
@@ -683,8 +699,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func observeApps() {
         let center = NSWorkspace.shared.notificationCenter
         observers.append(center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification,
-                                            object: nil, queue: .main) { [weak self] _ in
+                                            object: nil, queue: .main) { [weak self] note in
             self?.pushSources()
+            // SoloSync: a source app opening lets a switch left on at quit start.
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            self?.sourceAppLaunched(app?.bundleIdentifier)
         })
         observers.append(center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
                                             object: nil, queue: .main) { [weak self] note in
@@ -860,8 +879,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         webRemote?.shutdown()   // no phone changes anything while the session winds down
         appModel.dropDelayDrafts()
         safetyNetTimer?.invalidate()
+        networkMonitor?.cancel()
         dueTimer?.invalidate()
-        directPassTimer?.invalidate()
+        stopDirectPassListeners()
         directPass.stop()
         // Nothing needs to reach the views any more.
         localNetworkProbe.onChange = { _ in }

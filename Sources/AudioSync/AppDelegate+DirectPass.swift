@@ -7,16 +7,92 @@ import AppKit
 import CoreAudio
 
 extension AppDelegate {
-    /// Looks once a second; a change of device or source shows within that.
+    /// Event-driven: Core Audio tells when the default output, the device
+    /// list, the audio processes or the SoloSync device's volume change, and
+    /// the app's own state changes come through `pushModel`. Nothing polls.
     func startDirectPass() {
-        directPassTimer?.invalidate()
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.updateDirectPass() }
-        RunLoop.main.add(timer, forMode: .common)
-        directPassTimer = timer
+        stopDirectPassListeners()
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        listenDirectPass(system, kAudioHardwarePropertyDefaultOutputDevice) { [weak self] in
+            DebugTrace.log("[AudioSync] direct pass: the default output changed")
+            self?.scheduleDirectPassUpdate()
+        }
+        listenDirectPass(system, kAudioHardwarePropertyDevices) { [weak self] in
+            self?.listenVirtualDeviceVolume()   // the device may have a new object ID
+            self?.scheduleDirectPassUpdate()
+        }
+        listenDirectPass(system, kAudioHardwarePropertyProcessObjectList) { [weak self] in
+            // The capture follows new processes first; look once it has.
+            self?.scheduleDirectPassUpdate(after: 0.3)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self?.updateDirectPass() }
+        }
+        listenVirtualDeviceVolume()
         updateDirectPass()
     }
 
+    /// Volume and mute of the SoloSync device: the Mac's main Sound slider.
+    private func listenVirtualDeviceVolume() {
+        directPassVolumeListeners.forEach(Self.removeListener)
+        directPassVolumeListeners = []
+        guard let device = DirectPass.device(uid: DirectPass.virtualDeviceUID) else { return }
+        for selector in [kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyMute] {
+            if let entry = Self.addListener(device, selector, scope: kAudioObjectPropertyScopeOutput, {
+                DirectPass.followVolume(of: DirectPass.virtualDeviceUID)
+            }) { directPassVolumeListeners.append(entry) }
+        }
+        DirectPass.followVolume(of: DirectPass.virtualDeviceUID)
+    }
+
+    private func listenDirectPass(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                                  _ handler: @escaping () -> Void) {
+        if let entry = Self.addListener(object, selector, scope: kAudioObjectPropertyScopeGlobal, handler) {
+            directPassListeners.append(entry)
+        }
+    }
+
+    func stopDirectPassListeners() {
+        (directPassListeners + directPassVolumeListeners).forEach(Self.removeListener)
+        directPassListeners = []
+        directPassVolumeListeners = []
+    }
+
+    typealias HALListener = (object: AudioObjectID, address: AudioObjectPropertyAddress,
+                             block: AudioObjectPropertyListenerBlock)
+
+    private static func addListener(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                                     scope: AudioObjectPropertyScope,
+                                     _ handler: @escaping () -> Void) -> HALListener? {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        let block: AudioObjectPropertyListenerBlock = { _, _ in handler() }
+        let status = AudioObjectAddPropertyListenerBlock(object, &address, DispatchQueue.main, block)
+        guard status == noErr else {
+            DebugTrace.log("[AudioSync] direct pass: listener \(selector) not added (\(status))")
+            return nil
+        }
+        return (object, address, block)
+    }
+
+    private static func removeListener(_ entry: HALListener) {
+        var address = entry.address
+        AudioObjectRemovePropertyListenerBlock(entry.object, &address, DispatchQueue.main, entry.block)
+    }
+
+    /// Coalesces a burst of events into one look, after the last of them.
+    func scheduleDirectPassUpdate(after delay: TimeInterval = 0.25) {
+        directPassUpdateToken &+= 1
+        let token = directPassUpdateToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, token == self.directPassUpdateToken else { return }
+            self.updateDirectPass()
+        }
+    }
+
     func updateDirectPass() {
+        // The senders read their core less often while nothing streams.
+        let idle = !engine.isRunning
+        nativeAirPlay?.setIdle(idle)
+        castSender?.setIdle(idle)
         let devices = AudioDevices()
         guard devices.defaultOutputDevice()?.uid == DirectPass.virtualDeviceUID,
               let target = directPassTarget(devices) else {
@@ -36,7 +112,6 @@ extension AppDelegate {
             directPass.apply(nil)
             return
         }
-        DirectPass.followVolume(of: DirectPass.virtualDeviceUID)
         directPass.apply(.init(deviceUID: target, processes: left.processes, excluding: left.excluding))
     }
 
@@ -69,9 +144,12 @@ extension AppDelegate {
         updateDirectPass()
     }
 
-    /// After Core Audio's restart every object the pass held is gone.
+    /// After Core Audio's restart every object the pass held is gone, its
+    /// listeners included.
     func restartDirectPass() {
         directPass.forget()
-        updateDirectPass()
+        directPassListeners = []
+        directPassVolumeListeners = []
+        startDirectPass()
     }
 }

@@ -44,6 +44,20 @@ final class NativeAirPlay {
     private var input: OpaquePointer?
     /// The poll timer (queue only).
     private var timer: DispatchSourceTimer?
+    /// SoloSync: while streaming is off the core's mailbox is read once a
+    /// second instead of every 250 ms: discovery still shows within a second.
+    static let idlePollInterval: DispatchTimeInterval = .seconds(1)
+    private var pollsIdle = false
+
+    /// SoloSync: reads the core less often while streaming is off.
+    func setIdle(_ idle: Bool) {
+        queue.async { [weak self] in
+            guard let self, self.pollsIdle != idle, let timer = self.timer else { return }
+            self.pollsIdle = idle
+            let interval = idle ? Self.idlePollInterval : Self.pollInterval
+            timer.schedule(deadline: .now() + interval, repeating: interval)
+        }
+    }
     /// Polls since the speakers were last asked for their volume (queue only).
     private var pollsSinceVolumeRead = 0
     /// What the receivers that show it get as playing (queue only).
@@ -661,6 +675,7 @@ final class NativeAirPlay {
         timer.setEventHandler { [weak self] in self?.poll() }
         timer.resume()
         self.timer = timer
+        self.pollsIdle = false
         return asc_airplay_latency_ms(created)
     }
 

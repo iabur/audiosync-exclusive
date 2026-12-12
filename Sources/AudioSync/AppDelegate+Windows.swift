@@ -639,6 +639,7 @@ extension AppDelegate {
     /// decides whether Now Playing polls and AirPlay receivers get the track,
     /// and when the next reconcile falls due (`scheduleDueReconcile`).
     func pushModel() {
+        scheduleDirectPassUpdate()   // SoloSync: the app's state changed
         publish(\.running, streamingShown)
         noteSessionSpeaker()
         publish(\.noSpeakerOn, StreamingPolicy.showsNoSpeakerOn(

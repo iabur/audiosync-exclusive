@@ -45,6 +45,20 @@ final class CastSender {
     private var handle: OpaquePointer?
     private var input: OpaquePointer?
     private var timer: DispatchSourceTimer?
+    /// SoloSync: while streaming is off the core's mailbox is read once a
+    /// second instead of every 250 ms: discovery still shows within a second.
+    static let idlePollInterval: DispatchTimeInterval = .seconds(1)
+    private var pollsIdle = false
+
+    /// SoloSync: reads the core less often while streaming is off.
+    func setIdle(_ idle: Bool) {
+        queue.async { [weak self] in
+            guard let self, self.pollsIdle != idle, let timer = self.timer else { return }
+            self.pollsIdle = idle
+            let interval = idle ? Self.idlePollInterval : Self.pollInterval
+            timer.schedule(deadline: .now() + interval, repeating: interval)
+        }
+    }
     /// The track and cover given last, also for a handle created later.
     private var track: TrackMetadata.Fields?
     private var artwork: Data?
@@ -87,6 +101,7 @@ final class CastSender {
             timer.setEventHandler { [weak self] in self?.poll() }
             timer.resume()
             self.timer = timer
+            self.pollsIdle = false
             DispatchQueue.main.async { completion(true, discovering, unread) }
         }
     }
