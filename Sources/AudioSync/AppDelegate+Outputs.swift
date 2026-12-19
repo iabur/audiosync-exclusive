@@ -211,10 +211,13 @@ extension AppDelegate {
     /// when the AirPlay sender's delay limit leaves its speakers ahead.
     func syncNetworkHoldBacks() {
         let targets = networkHoldBacks
-        let wanted = targets.airPlayMs
+        // SoloSync: a positive AirPlay Delay holds the AirPlay speakers back
+        // too, not only the local speakers that wait for them, so it moves
+        // the HomePod against the video.
+        let wanted = max(targets.airPlayMs, max(0, airPlayDelay.adjustmentMs))
         if let native = nativeAirPlay, native.setHoldBack(wanted) {
             DebugTrace.log("[AudioSync] AirPlay speakers held back \(Int(NetworkHoldBack.airPlayAppliedMs(wanted).rounded())) ms "
-                + "for the Google Cast speaker (asked \(Int(wanted.rounded())) ms)")
+                + "(AirPlay Delay \(Int(airPlayDelay.adjustmentMs.rounded())) ms, asked \(Int(wanted.rounded())) ms)")
         }
         let castWait = targets.castMs
         if let sender = castSender, sender.setHoldBack(castWait) {
